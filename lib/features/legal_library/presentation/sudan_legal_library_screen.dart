@@ -7,6 +7,7 @@ import '../data/sudan_laws_repository.dart';
 import '../../government_services/domain/government_procedures_models.dart';
 import '../domain/legal_glossary_catalog.dart';
 import '../domain/lessons_glossary_models.dart';
+import '../domain/sudan_laws_models.dart';
 import '../../templates/domain/sudan_legal_templates_catalog.dart';
 
 /// واجهة المكتبة القانونية والحكومية السودانية المستقلة (5 تبويبات):
@@ -206,7 +207,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
     final filtered = q.isEmpty
         ? _instruments
         : _instruments.where((row) {
-            final t = '${row['title'] ?? ''} ${row['domain_code'] ?? ''}';
+            final t = '${row['official_title'] ?? ''} ${row['status_note'] ?? ''}';
             return t.toLowerCase().contains(q);
           }).toList();
 
@@ -224,21 +225,35 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
       itemCount: filtered.length,
       itemBuilder: (_, i) {
         final law = filtered[i];
-        final title = (law['title'] as String?) ?? '-';
+        final title = (law['official_title'] as String?) ?? '-';
         final year = law['year'];
-        final status = (law['verification_status'] as String?) ?? 'unverified';
+        final status = LegalReviewStatus.fromCode(law['legal_review_status'] as String?);
         return Card(
           child: ListTile(
             leading: const Icon(Icons.balance_outlined),
-            title: Text(year == null ? title : '$title ($year)'),
+            title: Text(year == null || title.contains('$year') ? title : '$title ($year)'),
             subtitle: Text(
-              '${law['domain_code'] ?? ''} • ${_t('حالة التحقق:', 'Status:')} $status',
+              '${law['status_note'] ?? ''}\n'
+              '${_t('المصدر:', 'Source:')} ${law['source_title'] ?? '-'}\n'
+              '${_t('تاريخ المراجعة:', 'Reviewed:')} '
+              '${(law['reviewed_at'] as String?)?.split('T').first ?? _t('لم تُراجع', 'never')}\n'
+              '${_t('حالة التحقق:', 'Status:')} ${status.labelAr}',
             ),
             trailing: Icon(
-                status == 'verified'
+                status == LegalReviewStatus.reviewedBySpecialist
                     ? Icons.verified_outlined
                     : Icons.warning_amber_outlined,
                 size: 18),
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => LibraryToolsScreen(
+                  laws: widget.lawsRepository,
+                  procedures: widget.proceduresRepository,
+                  instrumentId: law['instrument_id'] as String?,
+                ),
+              ));
+              if (mounted) _loadAll();
+            },
           ),
         );
       },
@@ -265,7 +280,10 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
             leading: const Icon(Icons.account_balance_outlined),
             title: Text(p.procedureName),
             subtitle: Text(
-              '${p.competentAuthority} • ${p.verificationStatus.labelAr}',
+              '${p.competentAuthority} • ${p.verificationStatus.labelAr}\n'
+              '${_t('المصدر:', 'Source:')} ${p.sourceTitle ?? _t('غير محدد', 'none')}\n'
+              '${_t('تاريخ المراجعة:', 'Reviewed:')} '
+              '${p.lastVerifiedAt?.split('T').first ?? _t('لم تُراجع', 'never')}',
             ),
             trailing: Text(
               '${p.requiredDocuments.length} ${_t('مستند', 'docs')}',
@@ -328,7 +346,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
           child: ListTile(
             leading: const Icon(Icons.school_outlined),
             title: Text(entry.titleOrTerm),
-            subtitle: Text(entry.bodyOrDefinition),
+            subtitle: Text('${entry.bodyOrDefinition}\n${_provenanceLine(entry)}'),
             trailing: Text(
               entry.kind.labelAr,
               style: const TextStyle(fontSize: 11, color: Colors.grey),
@@ -352,7 +370,8 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
               title: Text(term.titleOrTerm),
               subtitle: Text(
                 '${term.bodyOrDefinition}'
-                '${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}',
+                '${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}\n'
+                '${_provenanceLine(term)}',
               ),
             ),
           );
@@ -378,13 +397,20 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
             leading: const Icon(Icons.menu_book_outlined),
             title: Text(term.term),
             subtitle: Text(
-              '${term.definitionAr}${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}',
+              '${term.definitionAr}${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}\n'
+              '${_t('المصدر: محتوى تمهيدي داخل التطبيق • لم تُراجع', 'Built-in starter content • not reviewed')}',
             ),
           ),
         );
       },
     );
   }
+
+  String _provenanceLine(KnowledgeEntryRecord e) =>
+      '${_t('المصدر:', 'Source:')} ${e.sourceTitle ?? _t('غير محدد', 'none')}\n'
+      '${_t('تاريخ مراجعة المصدر:', 'Source reviewed:')} '
+      '${e.sourceReviewedAt?.split('T').first ?? _t('لم تُراجع', 'never')}\n'
+      '${_t('حالة التحقق:', 'Status:')} ${LegalReviewStatus.fromCode(e.reviewStatus).labelAr}';
 
   Widget _empty(String text) => Center(
         child: Padding(

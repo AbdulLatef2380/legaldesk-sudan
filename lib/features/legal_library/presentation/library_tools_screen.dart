@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/storage/saf_service.dart';
 import '../../court_registry/presentation/dialogs.dart';
 import '../../government_services/data/government_procedures_repository.dart';
 import '../../government_services/domain/government_procedures_models.dart';
@@ -7,7 +8,8 @@ import '../domain/sudan_laws_models.dart';
 
 /// إضافة المواد والبحث فيها، وإنشاء المعاملات والتحقق منها.
 class LibraryToolsScreen extends StatefulWidget {
-  const LibraryToolsScreen({super.key, required this.laws, required this.procedures});
+  const LibraryToolsScreen({super.key, required this.laws, required this.procedures, this.instrumentId});
+  final String? instrumentId;
   final SudanLawsRepository laws;
   final GovernmentProceduresRepository procedures;
 
@@ -23,7 +25,8 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
 
   Future<List<LegalArticleRecord>> _loadArticles() async {
     _provenance = await widget.laws.provenance();
-    return widget.laws.searchArticles(queryText: _query, limit: _limit);
+    return widget.laws.searchArticles(
+        instrumentId: widget.instrumentId, queryText: _query, limit: _limit);
   }
   late Future<List<GovernmentProcedureRecord>> _procs = widget.procedures.searchProcedures();
 
@@ -61,6 +64,28 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
         heading: v['heading'],
         body: v['body']!,
       );
+    });
+    if (mounted) _reload();
+  }
+
+  Future<void> _import() async {
+    await guarded(context, () async {
+      final file = await const MethodChannelSafService().pickDocument();
+      if (file == null) return;
+      final r = await widget.laws.importPackage(file.bytes);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('أُضيفت ${r.added} مادة، وتُخطيت ${r.skipped} موجودة.')));
+      }
+    });
+    if (mounted) _reload();
+  }
+
+  Future<void> _review(LegalArticleRecord a) async {
+    final status = await _pick('حالة المراجعة', LegalReviewStatus.values, (s) => s.labelAr);
+    if (status == null || !mounted) return;
+    await guarded(context, () async {
+      await widget.laws.updateReviewAndNotes(articleId: a.articleId, reviewStatus: status);
     });
     if (mounted) _reload();
   }
@@ -135,6 +160,13 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
                   _reload();
                 },
               ),
+              actions: [
+                IconButton(
+                  tooltip: 'استيراد مواد (JSON)',
+                  icon: const Icon(Icons.upload_file),
+                  onPressed: _import,
+                ),
+              ],
               bottom: const TabBar(tabs: [Tab(text: 'المواد'), Tab(text: 'المعاملات')]),
             ),
             body: TabBarView(children: [
@@ -143,7 +175,10 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
                 (a) => ExpansionTile(
                   title: Text('${a.lawTitle} — مادة ${a.articleNo}'),
                   subtitle: Text(_provenance[a.articleId] ?? a.sourceTitle),
-                  children: [Padding(padding: const EdgeInsets.all(12), child: SelectableText(a.body))],
+                  children: [
+                    Padding(padding: const EdgeInsets.all(12), child: SelectableText(a.body)),
+                    TextButton(onPressed: () => _review(a), child: const Text('حالة المراجعة')),
+                  ],
                 ),
                 _addArticle,
               ),
@@ -151,7 +186,9 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
                 _procs,
                 (p) => ListTile(
                   title: Text(p.procedureName),
-                  subtitle: Text('${p.competentAuthority} • ${p.verificationStatus.labelAr}'),
+                  subtitle: Text('${p.competentAuthority} • ${p.verificationStatus.labelAr}\n'
+                      'المصدر: ${p.sourceTitle ?? 'غير محدد'}\n'
+                      'تاريخ المراجعة: ${p.lastVerifiedAt?.split('T').first ?? 'لم تُراجع'}'),
                   trailing: TextButton(onPressed: () => _verify(p), child: const Text('تحقق')),
                 ),
                 _addProcedure,

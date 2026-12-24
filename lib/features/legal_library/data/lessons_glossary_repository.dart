@@ -136,7 +136,7 @@ class LessonsGlossaryRepository {
   Future<KnowledgeEntryRecord> getEntry(String entryId) async {
     final row = await _db
         .customSelect(
-          'SELECT lg.*, s.official_title AS source_title, '
+          'SELECT lg.*, s.official_title AS source_title, s.reviewed_at AS source_reviewed_at, '
           'i.official_title AS related_instrument_title, '
           'a.article_no AS related_article_no '
           'FROM lessons_glossary lg '
@@ -180,7 +180,7 @@ class LessonsGlossaryRepository {
 
     final rows = await _db
         .customSelect(
-          'SELECT lg.*, s.official_title AS source_title, '
+          'SELECT lg.*, s.official_title AS source_title, s.reviewed_at AS source_reviewed_at, '
           'i.official_title AS related_instrument_title, '
           'a.article_no AS related_article_no '
           'FROM lessons_glossary lg '
@@ -229,6 +229,7 @@ class LessonsGlossaryRepository {
         createdAt: d['created_at']! as String,
         sourceId: d['source_id'] as String?,
         sourceTitle: d['source_title'] as String?,
+        sourceReviewedAt: d['source_reviewed_at'] as String?,
         relatedInstrumentId: d['related_instrument_id'] as String?,
         relatedInstrumentTitle: d['related_instrument_title'] as String?,
         relatedArticleId: d['related_article_id'] as String?,

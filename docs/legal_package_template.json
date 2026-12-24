@@ -1,0 +1,20 @@
+{
+  "instrument_id": "sd_evidence_1994",
+  "source": {
+    "official_title": "اكتب اسم المصدر الرسمي",
+    "publisher": "اكتب اسم الناشر",
+    "source_url": "",
+    "publication_date": ""
+  },
+  "articles": [
+    {
+      "no": "1",
+      "heading": "",
+      "part": "",
+      "chapter": "",
+      "body": "الصق نص المادة من المصدر الرسمي هنا",
+      "amended": false,
+      "amendment_details": ""
+    }
+  ]
+}

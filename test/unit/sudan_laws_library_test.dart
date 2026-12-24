@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legaldesk/core/database/db.dart';
@@ -99,5 +100,38 @@ void main() {
     expect(await db.count('legal_articles'), 0);
     await db.close();
     session.lock();
+  });
+
+  test('importPackage keeps the source, forces not_reviewed and skips duplicates (FR-023)', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final service = VaultService(dir, MemKeyStore());
+    final session = await service.unlock(
+      await service.create('استيراد', 'lib-pass-1'),
+      'lib-pass-1',
+    );
+    final db = await VaultDb.open(session);
+    final repo = SudanLawsRepository(db, const PermissionGuard(role: AppRole.lawyer));
+    final bytes = utf8.encode(jsonEncode({
+      'instrument_id': 'sd_evidence_1994',
+      'source': {'official_title': 'مصدر اختبار', 'publisher': 'ناشر اختبار'},
+      'articles': [
+        {'no': '١', 'body': 'نص تجريبي', 'review_status': 'reviewed_by_specialist'},
+      ],
+    }));
+
+    expect((await repo.importPackage(bytes)).added, 1);
+    expect((await repo.importPackage(bytes)).skipped, 1);
+
+    final article = (await repo.searchArticles()).single;
+    expect(article.articleNo, '1');
+    expect(article.sourceTitle, 'مصدر اختبار');
+    expect(article.reviewStatus, LegalReviewStatus.notReviewed);
+    expect((await repo.provenance())[article.articleId], contains('لم تُراجع'));
+
+    await repo.updateReviewAndNotes(
+        articleId: article.articleId,
+        reviewStatus: LegalReviewStatus.reviewedBySpecialist);
+    expect((await repo.provenance())[article.articleId], isNot(contains('لم تُراجع')));
   });
 }

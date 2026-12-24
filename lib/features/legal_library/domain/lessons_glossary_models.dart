@@ -27,6 +27,7 @@ class KnowledgeEntryRecord {
     required this.createdAt,
     this.sourceId,
     this.sourceTitle,
+    this.sourceReviewedAt,
     this.relatedInstrumentId,
     this.relatedInstrumentTitle,
     this.relatedArticleId,
@@ -43,6 +44,7 @@ class KnowledgeEntryRecord {
   final String createdAt;
   final String? sourceId;
   final String? sourceTitle;
+  final String? sourceReviewedAt;
 
   /// الربط المرجعي بالقانون أو المادة القانونية أو القسم داخل التطبيق (قسم 7.5).
   final String? relatedInstrumentId;

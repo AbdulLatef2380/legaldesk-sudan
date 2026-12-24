@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:cryptography/cryptography.dart';
 import 'package:drift/drift.dart';
 import '../../../core/database/db.dart';
 import '../../../core/security/app_error.dart';
@@ -70,7 +72,7 @@ class SudanLawsRepository {
     final rows = await _db
         .customSelect(
           'SELECT i.instrument_id, i.source_id, i.official_title, i.year, i.status_note, '
-          's.official_title AS source_title, s.legal_review_status, s.consolidation_status '
+          's.official_title AS source_title, s.legal_review_status, s.consolidation_status, s.reviewed_at '
           'FROM legal_instruments i '
           'JOIN legal_sources s ON s.source_id = i.source_id '
           'ORDER BY i.year ASC, i.official_title ASC',
@@ -155,7 +157,9 @@ class SudanLawsRepository {
           'SELECT a.*, i.official_title AS law_title, i.year, s.official_title AS source_title '
           'FROM legal_articles a '
           'JOIN legal_instruments i ON i.instrument_id = a.instrument_id '
-          'JOIN legal_sources s ON s.source_id = i.source_id '
+          'LEFT JOIN legal_content_versions v ON v.article_id = a.article_id '
+          'AND v.version_no = (SELECT MAX(version_no) FROM legal_content_versions WHERE article_id = a.article_id) '
+          'JOIN legal_sources s ON s.source_id = COALESCE(v.source_id, i.source_id) '
           'WHERE a.article_id = ?',
           variables: [Variable.withString(articleId)],
         )
@@ -200,9 +204,11 @@ class SudanLawsRepository {
           'SELECT a.*, i.official_title AS law_title, i.year, s.official_title AS source_title '
           'FROM legal_articles a '
           'JOIN legal_instruments i ON i.instrument_id = a.instrument_id '
-          'JOIN legal_sources s ON s.source_id = i.source_id '
+          'LEFT JOIN legal_content_versions v ON v.article_id = a.article_id '
+          'AND v.version_no = (SELECT MAX(version_no) FROM legal_content_versions WHERE article_id = a.article_id) '
+          'JOIN legal_sources s ON s.source_id = COALESCE(v.source_id, i.source_id) '
           'WHERE ${clauses.join(' AND ')} '
-          'ORDER BY i.year ASC, a.article_no ASC LIMIT ?',
+          'ORDER BY i.year ASC, CAST(a.article_no AS INTEGER), a.article_no LIMIT ?',
           variables: [...vars, Variable.withInt(limit)],
         )
         .get();
@@ -214,17 +220,123 @@ class SudanLawsRepository {
   Future<Map<String, String>> provenance() async {
     final rows = await _db
         .customSelect('SELECT a.article_id, a.article_review_status, '
-            's.official_title, s.publisher, s.reviewed_at FROM legal_articles a '
+            's.official_title, s.publisher, s.source_url, v.reviewed_at '
+            'FROM legal_articles a '
             'JOIN legal_instruments i ON i.instrument_id = a.instrument_id '
-            'JOIN legal_sources s ON s.source_id = i.source_id')
+            'LEFT JOIN legal_content_versions v ON v.article_id = a.article_id '
+          'AND v.version_no = (SELECT MAX(version_no) FROM legal_content_versions WHERE article_id = a.article_id) '
+          'JOIN legal_sources s ON s.source_id = COALESCE(v.source_id, i.source_id) ')
         .get();
     return {
       for (final r in rows)
         r.read<String>('article_id'):
             'المصدر: ${r.read<String>('official_title')} (${r.read<String>('publisher')})\n'
-            'تاريخ المراجعة: ${r.data['reviewed_at'] ?? 'لم تُراجع'}\n'
-            'حالة التحقق: ${r.read<String>('article_review_status')}'
+            '${r.data['source_url'] == null ? '' : 'الرابط: ${r.data['source_url']}\n'}'
+            'تاريخ المراجعة: ${_date(r.data['reviewed_at'] as String?)}\n'
+            'حالة التحقق: ${LegalReviewStatus.fromCode(r.read<String>('article_review_status')).labelAr}'
     };
+  }
+
+  static String _date(String? iso) =>
+      iso == null || iso.length < 10 ? 'لم تُراجع' : iso.substring(0, 10);
+
+  /// استيراد نصوص مواد قانون واحد من حزمة JSON. تدخل كل المواد «غير مراجعة»
+  /// مهما ورد في الملف، وتُتخطى أرقام المواد الموجودة مسبقاً دون تعديلها.
+  Future<({int added, int skipped})> importPackage(List<int> bytes) async {
+    _guard.require(AppPermission.documentImport);
+
+    String text(Map<dynamic, dynamic> m, String key) {
+      final v = m[key];
+      return v == null ? '' : '$v'.trim();
+    }
+
+    String digits(String v) => v.replaceAllMapped(
+        RegExp('[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x660}');
+
+    final Object? data;
+    try {
+      var raw = utf8.decode(bytes);
+      if (raw.startsWith('\uFEFF')) raw = raw.substring(1);
+      data = jsonDecode(raw);
+    } on FormatException {
+      throw const ValidationError('الملف ليس JSON صالحاً بترميز UTF-8.');
+    }
+    if (data is! Map || data['source'] is! Map || data['articles'] is! List) {
+      throw const ValidationError('بنية الحزمة غير صحيحة.');
+    }
+    final source = data['source'] as Map;
+    final instrumentId = text(data, 'instrument_id');
+    final title = text(source, 'official_title');
+    final publisher = text(source, 'publisher');
+    if (title.isEmpty || publisher.isEmpty) {
+      throw const ValidationError('عنوان المصدر والناشر مطلوبان.');
+    }
+
+    // التحقق من الملف كاملاً قبل أي كتابة.
+    final articles = <Map<dynamic, dynamic>>[];
+    for (final item in data['articles'] as List) {
+      if (item is! Map || text(item, 'no').isEmpty || text(item, 'body').isEmpty) {
+        throw ValidationError('المادة رقم ${articles.length + 1} في الملف ناقصة.');
+      }
+      articles.add(item);
+    }
+    if (articles.isEmpty) throw const ValidationError('لا توجد مواد في الملف.');
+
+    final hash = (await Sha256().hash(bytes))
+        .bytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+
+    await seedCoreLawsCatalog();
+    var added = 0;
+    var skipped = 0;
+    await _db.transaction(() async {
+      final instrument = await _db.customSelect(
+        'SELECT instrument_id FROM legal_instruments WHERE instrument_id = ?',
+        variables: [Variable.withString(instrumentId)],
+      ).getSingleOrNull();
+      if (instrument == null) throw const ValidationError('معرّف القانون غير معروف.');
+
+      final sourceId = newUuidV4();
+      await _db.customInsert(
+        'INSERT INTO legal_sources(source_id, official_title, publisher, source_url, '
+        'publication_date, retrieved_at, source_file_sha256) VALUES (?,?,?,?,?,?,?)',
+        variables: [
+          Variable.withString(sourceId),
+          Variable.withString(title),
+          Variable.withString(publisher),
+          Variable<String>(text(source, 'source_url').isEmpty ? null : text(source, 'source_url')),
+          Variable<String>(text(source, 'publication_date').isEmpty ? null : text(source, 'publication_date')),
+          Variable.withString(nowUtcIso()),
+          Variable.withString(hash),
+        ],
+      );
+
+      for (final item in articles) {
+        final no = digits(text(item, 'no'));
+        final exists = await _db.customSelect(
+          'SELECT article_id FROM legal_articles WHERE instrument_id = ? AND article_no = ?',
+          variables: [Variable.withString(instrumentId), Variable.withString(no)],
+        ).get();
+        if (exists.isNotEmpty) {
+          skipped++;
+          continue;
+        }
+        await addArticle(
+          instrumentId: instrumentId,
+          sourceId: sourceId,
+          articleNo: no,
+          body: text(item, 'body'),
+          heading: text(item, 'heading'),
+          partTitle: text(item, 'part'),
+          chapterTitle: text(item, 'chapter'),
+          amended: item['amended'] == true,
+          amendmentDetails: text(item, 'amendment_details'),
+        );
+        added++;
+      }
+    });
+    return (added: added, skipped: skipped);
   }
 
   /// تحديث ملاحظات المحامي/الباحث أو حالة المراجعة القانونية للمادة.
@@ -240,6 +352,14 @@ class SudanLawsRepository {
           'UPDATE legal_articles SET article_review_status = ? WHERE article_id = ?',
           variables: [
             Variable.withString(reviewStatus.code),
+            Variable.withString(articleId),
+          ],
+        );
+        // تاريخ المراجعة يُسجَّل فقط عند اعتماد مختص، ويُمسح عند تغيير الحالة.
+        await _db.customUpdate(
+          'UPDATE legal_content_versions SET reviewed_at = ? WHERE article_id = ?',
+          variables: [
+            Variable<String>(reviewStatus == LegalReviewStatus.reviewedBySpecialist ? nowUtcIso() : null),
             Variable.withString(articleId),
           ],
         );
