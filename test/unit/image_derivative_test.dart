@@ -1,0 +1,33 @@
+import 'dart:typed_data';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:legaldesk/features/image_editor/data/image_derivative_editor.dart';
+
+void main() {
+  test('ImageDerivativeEditor crop, rotate, grayscale, contrast do not mutate source', () {
+    final pixels = Uint8List.fromList([
+      255, 0, 0, 255, 0, 255, 0, 255,
+      0, 0, 255, 255, 100, 150, 200, 255,
+    ]);
+    final src = RawRgbaImage(width: 2, height: 2, pixels: pixels);
+    final originalCopy = Uint8List.fromList(pixels);
+
+    final cropped = ImageDerivativeEditor.crop(src, x: 1, y: 0, w: 1, h: 1);
+    expect(cropped.width, 1);
+    expect(cropped.height, 1);
+    expect(cropped.pixels[1], 255); // green pixel
+
+    final rotated = ImageDerivativeEditor.rotate90Clockwise(src);
+    expect(rotated.width, 2);
+    expect(rotated.height, 2);
+
+    final gray = ImageDerivativeEditor.toGrayscale(src);
+    expect(gray.pixels[0], gray.pixels[1]);
+    expect(gray.pixels[1], gray.pixels[2]);
+
+    final contrasted = ImageDerivativeEditor.adjustContrast(gray, 1.5);
+    expect(contrasted.pixels.length, pixels.length);
+
+    // الأصل لم يتغير.
+    expect(src.pixels, originalCopy);
+  });
+}

@@ -1,0 +1,599 @@
+import '../../vault_tools/categories.dart';
+import '../../vault_tools/vault_tools.dart';
+import '../../../core/security/session_guard.dart';
+import 'screens/records_search_screen.dart';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import '../../../core/backup/backup.dart';
+import '../../../core/database/db.dart';
+import '../../../core/security/app_error.dart';
+import '../../../core/permissions/rbac.dart';
+import '../../../core/storage/saf_service.dart';
+import '../../../core/storage/vault.dart';
+import '../../court_cases/detail/data/case_detail_repository.dart';
+import '../../documents/data/document_classification_repository.dart';
+import '../../documents/data/document_repository.dart';
+import '../../audit/audit_log_screen.dart';
+import '../../reports/presentation/csv_export_screen.dart';
+import '../../court_cases/detail/presentation/case_detail_unified_screen.dart';
+import '../../court_cases/intake/data/case_intake_repository.dart';
+import '../../court_cases/intake/presentation/add_case_dynamic_screen.dart';
+import '../../hearings/data/case_repository.dart';
+import '../../hearings/data/reminder_repository.dart';
+import '../../../core/notifications/alarm_service.dart';
+import '../../hearings/domain/models.dart';
+import '../../document_editor/domain/document_ast.dart';
+import '../../document_editor/presentation/unified_ocr_editor_screen.dart';
+import '../../dashboard/data/home_dashboard_repository.dart';
+import '../../dashboard/presentation/home_dashboard_screen.dart';
+import '../../government_services/data/government_procedures_repository.dart';
+import '../../legal_library/data/lessons_glossary_repository.dart';
+import '../../legal_library/data/sudan_laws_repository.dart';
+import '../../legal_library/presentation/sudan_legal_library_screen.dart';
+import '../navigation/domain/navigation_models.dart';
+import '../navigation/presentation/main_navigation_shell.dart';
+import '../../settings/data/settings_repository.dart';
+import '../../settings/presentation/settings_screen.dart';
+import '../../settings/presentation/backup_restore_screen.dart';
+import '../../settings/presentation/export_backup.dart';
+import '../../documents/data/document_operations_repository.dart';
+import '../../recycle_bin/presentation/recycle_bin_screen.dart';
+import '../../authentication/users/data/vault_users_repository.dart';
+import '../../authentication/users/presentation/users_permissions_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/app.dart' show serviceProvider;
+import 'screens/administrative_cases_screen.dart';
+import 'screens/case_parties_screen.dart';
+import 'screens/civil_cases_screen.dart';
+import 'screens/courts_jurisdiction_screen.dart';
+import 'screens/criminal_cases_screen.dart';
+import 'screens/legal_drafts_editor_screen.dart';
+import 'screens/personal_status_screen.dart';
+import 'screens/real_estate_screen.dart';
+import '../../dashboard/presentation/customizable_dashboard_screen.dart';
+import 'screens/archive_trash_screen.dart';
+import 'screens/clients_management_screen.dart';
+import 'screens/documents_saf_screen.dart';
+import 'screens/fees_expenses_screen.dart';
+import 'screens/hearings_timeline_screen.dart';
+import 'screens/lawyers_directory_screen.dart';
+import 'screens/matters_workflow_screen.dart';
+import 'screens/reminders_screen.dart';
+
+class OpenVault {
+  OpenVault({
+    required this.meta,
+    required this.session,
+    required this.db,
+    required this.guard,
+    required this.userId,
+  });
+
+  final VaultMeta meta;
+  final VaultSession session;
+  final VaultDb db;
+  /// صلاحيات المستخدم المختار (الدور + الصلاحيات المفوضة).
+  final PermissionGuard guard;
+  final String userId;
+
+  AppRole get role => guard.role;
+}
+
+Directory backupDir(Directory vaults) =>
+    Directory('${vaults.parent.path}/backups');
+
+Future<String?> askDialog(
+  BuildContext context,
+  String title, {
+  bool hide = false,
+}) {
+  var value = '';
+  return showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        obscureText: hide,
+        enableSuggestions: !hide,
+        autocorrect: !hide,
+        onChanged: (x) => value = x,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(d),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(d, value),
+          child: const Text('موافق'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// شاشة خزينة مكتب المحاماة المدمجة بالكامل داخل هيكل التنقل الرئيسي `MainNavigationShell`.
+class VaultHomeScreen extends StatefulWidget {
+  const VaultHomeScreen({
+    super.key,
+    required this.open,
+    this.initialDestination,
+  });
+  final OpenVault open;
+  final NavDestinationId? initialDestination;
+
+  @override
+  State<VaultHomeScreen> createState() => _VaultHomeScreenState();
+}
+
+class _VaultHomeScreenState extends State<VaultHomeScreen>
+    with WidgetsBindingObserver {
+  late final PermissionGuard _guard = widget.open.guard;
+  late final HomeDashboardRepository _homeRepo =
+      HomeDashboardRepository(widget.open.db);
+  late final SettingsRepository _settingsRepo =
+      SettingsRepository(widget.open.db, _guard);
+  late final DocumentOperationsRepository _docOpsRepo =
+      DocumentOperationsRepository(widget.open.db, _guard,
+          session: widget.open.session);
+  late final VaultUsersRepository _usersRepo =
+      VaultUsersRepository(widget.open.db, _guard);
+  late final CaseRepository _caseRepo = CaseRepository(widget.open.db, _guard);
+  late final CaseIntakeRepository _intakeRepo =
+      CaseIntakeRepository(widget.open.db, _guard);
+  late final CaseDetailRepository _detailRepo =
+      CaseDetailRepository(widget.open.db);
+  late final SudanLawsRepository _lawsRepo =
+      SudanLawsRepository(widget.open.db, _guard);
+  late final GovernmentProceduresRepository _govRepo =
+      GovernmentProceduresRepository(widget.open.db, _guard);
+  late final LessonsGlossaryRepository _lessonsRepo =
+      LessonsGlossaryRepository(widget.open.db, _guard);
+
+  bool _busy = false;
+
+  late final SessionGuard _sessionGuard = SessionGuard(
+    loadPolicy: () async {
+      final s = await _settingsRepo.loadSettings();
+      return (
+        autoLockMinutes: s.autoLockMinutes,
+        screenshotProtection: s.screenshotProtection,
+      );
+    },
+    isBusy: () => _busy || MethodChannelSafService.busy,
+    onLock: () {
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sessionGuard.start();
+  }
+
+  @override
+  void dispose() {
+    _sessionGuard.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached) &&
+        !MethodChannelSafService.busy &&
+        !_busy &&
+        mounted) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    }
+  }
+
+  Future<void> _createBackup() async {
+    final p = await askDialog(
+      context,
+      'كلمة مرور النسخة الاحتياطية (8 أحرف على الأقل)',
+      hide: true,
+    );
+    if (p == null) return;
+    setState(() => _busy = true);
+    String? msg;
+    try {
+      _guard.require(AppPermission.backupCreate);
+      final o = widget.open;
+      final res = await createBackup(o.session, o.db, p);
+      final dir = await backupDir(o.session.dir.parent).create(recursive: true);
+      final file = 'vault-backup-${DateTime.now().millisecondsSinceEpoch}.ldb';
+      await File('${dir.path}/$file').writeAsBytes(res.bytes, flush: true);
+      await _settingsRepo.recordBackupEvent(
+        fileName: file,
+        sizeBytes: res.bytes.length,
+        notes: 'نسخة مشفرة محلية',
+      );
+      final exported = await exportBackupFile(File('${dir.path}/$file'));
+      msg = 'تم حفظ النسخة الاحتياطية: $file. ${backupExportMessage(exported)}';
+    } on AppError catch (e) {
+      msg = e.messageAr;
+    } catch (_) {
+      msg = 'فشل إنشاء النسخة الاحتياطية';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (mounted && msg != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  void _openCaseDetail(String caseId, bool isArabic) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CaseDetailUnifiedScreen(
+          repository: _detailRepo,
+          caseId: caseId,
+          initialArabic: isArabic,
+          documentRepository: _guard.can(AppPermission.documentImport)
+              ? DocumentRepository(widget.open.db, widget.open.session, _guard,
+                  actorId: widget.open.userId)
+              : null,
+          documentLinks: _guard.can(AppPermission.documentImport)
+              ? DocumentClassificationRepository(widget.open.db, _guard,
+                  actorId: widget.open.userId)
+              : null,
+        ),
+      ),
+    );
+  }
+
+  /// يسجل تذكيرات القضية الجديدة لدى Android فوراً دون انتظار فتح الخزينة.
+  Future<void> _scheduleDueReminders() async {
+    try {
+      await ReminderRepository(widget.open.db, const MethodChannelAlarmService(),
+              guard: _guard)
+          .rescheduleAll();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('حُفظت القضية لكن تعذرت جدولة التنبيه؛ سيعاد عند فتح الخزينة.')));
+    }
+  }
+
+  Future<void> _openNewCaseForm(bool isArabic) async {
+    final matters =
+        await widget.open.db.customSelect('SELECT id, title FROM matters ORDER BY id DESC').get();
+    if (!mounted) return;
+    int? matterId;
+    if (matters.isNotEmpty) {
+      // 0 = بلا ملف؛ null = أُغلق الحوار.
+      final choice = await showDialog<int>(
+        context: context,
+        builder: (d) => SimpleDialog(title: const Text('الملف القانوني'), children: [
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, 0), child: const Text('بدون ملف')),
+          for (final m in matters)
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, m.read<int>('id')),
+                child: Text(m.read<String>('title'))),
+        ]),
+      );
+      if (choice == null || !mounted) return;
+      if (choice != 0) matterId = choice;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AddCaseDynamicScreen(
+          repository: _intakeRepo,
+          initialArabic: isArabic,
+          initialMatterId: matterId,
+          loadDocuments: _guard.can(AppPermission.documentImport)
+              ? () async => [
+                    for (final d in await DocumentRepository(
+                            widget.open.db, widget.open.session, _guard)
+                        .list())
+                      (d.documentId, d.originalName),
+                  ]
+              : null,
+          onCaseCreated: (caseId) async {
+            await _scheduleDueReminders();
+            await _setCaseCategory(caseId);
+            if (!mounted) return;
+            Navigator.of(context).pop();
+            _openCaseDetail(caseId, isArabic);
+          },
+        ),
+      ),
+    );
+  }
+
+  late final CategoriesRepository _categoriesRepo =
+      CategoriesRepository(widget.open.db, _guard);
+
+  Future<void> _setCaseCategory(String caseId) async {
+    final id = await pickCategory(context, _categoriesRepo);
+    if (id != null) await _categoriesRepo.assignToCase(caseId, id);
+  }
+
+  Widget _sections(bool ar) {
+    final o = widget.open;
+    final items = <(String, String, Widget Function())>[
+      (
+        'تصدير ملخص التقارير وفهرس الأرشيف',
+        'CSV export',
+        () => CsvExportScreen(open: o)
+      ),
+      ('سجل التدقيق', 'Audit log', () => AuditLogScreen(db: o.db)),
+      (
+        'بحث القضايا والعملاء',
+        'Search',
+        () => RecordsSearchScreen(open: o, onOpenCase: (id) => _openCaseDetail(id, ar)),
+      ),
+      ('جنائية', 'Criminal', () => CriminalCasesScreen(open: o)),
+      ('مدنية', 'Civil', () => CivilCasesScreen(open: o)),
+      ('أحوال شخصية', 'Personal status', () => PersonalStatusScreen(open: o)),
+      ('إدارية', 'Administrative', () => AdministrativeCasesScreen(open: o)),
+      ('عقارات', 'Real estate', () => RealEstateScreen(open: o)),
+      ('الأطراف', 'Parties', () => CasePartiesScreen(open: o)),
+      ('الاختصاص', 'Jurisdiction', () => CourtsJurisdictionScreen(open: o)),
+      ('المسودات', 'Drafts', () => LegalDraftsEditorScreen(open: o)),
+      ('الأتعاب والمصروفات', 'Fees & Expenses', () => FeesExpensesScreen(open: o)),
+      (
+        'المحامون',
+        'Lawyers',
+        () => LawyersDirectoryScreen(
+              open: o,
+              onOpenCase: (id) => _openCaseDetail(id, ar),
+            ),
+      ),
+      ('لوحة مخصصة', 'Dashboard', () => CustomizableDashboardScreen(open: o)),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.all(8),
+      child: Row(children: [
+        for (final (arLabel, enLabel, build) in items)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: ActionChip(
+              label: Text(ar ? arLabel : enLabel),
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => build())),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_busy,
+      child: MainNavigationShell(
+        appBarActions: [
+          if (_guard.can(AppPermission.caseManage) ||
+              _guard.can(AppPermission.documentImport))
+            searchButton(context, widget.open),
+          changePinButton(context, widget.open),
+        ],
+        vaultName: widget.open.meta.name,
+        vaultType: widget.open.meta.type,
+        guard: _guard,
+        initialDestination: widget.initialDestination,
+        onLockVault: () => Navigator.of(context).popUntil((r) => r.isFirst),
+        destinationBuilder: (context, destination, isArabic, navigateTo) {
+          switch (destination) {
+            case NavDestinationId.dashboard:
+              return HomeDashboardScreen(
+                repository: _homeRepo,
+                initialArabic: isArabic,
+                onShortcutSelected: (s) =>
+                    navigateTo(RoleBasedNavigationResolver.mapShortcut(s)),
+              );
+            case NavDestinationId.clients:
+              return ClientsManagementScreen(open: widget.open);
+            case NavDestinationId.matters:
+              return MattersWorkflowScreen(open: widget.open);
+            case NavDestinationId.cases:
+              final view = _CasesDirectoryView(
+                caseRepo: _caseRepo,
+                isArabic: isArabic,
+                canCreate: _guard.can(AppPermission.caseManage),
+                onAddCase: () => _openNewCaseForm(isArabic),
+                onOpenCase: (id) => _openCaseDetail(id, isArabic),
+                categories: _categoriesRepo,
+                onSetCategory: _setCaseCategory,
+              );
+              if (!_guard.can(AppPermission.caseManage)) return view;
+              return Column(children: [
+                _sections(isArabic),
+                Expanded(child: view),
+              ]);
+            case NavDestinationId.hearings:
+              return HearingsTimelineScreen(open: widget.open);
+            case NavDestinationId.documents:
+              return DocumentsSafScreen(open: widget.open);
+            case NavDestinationId.reminders:
+              return RemindersScreen(open: widget.open);
+            case NavDestinationId.editor:
+            case NavDestinationId.ocr:
+              return UnifiedOcrEditorScreen(
+                onSaveToVault: saveDraftToVault(widget.open),
+                initialDocumentTitle:
+                    isArabic ? 'مسودة قانونية جديدة' : 'New Legal Draft',
+                initialAst: DocumentAst(
+                  title: isArabic ? 'مسودة قانونية جديدة' : 'New Legal Draft',
+                  blocks: const [],
+                ),
+              );
+            case NavDestinationId.legalLibrary:
+              return SudanLegalLibraryScreen(
+                lawsRepository: _lawsRepo,
+                proceduresRepository: _govRepo,
+                lessonsGlossaryRepository: _lessonsRepo,
+                initialArabic: isArabic,
+                canSeedCatalog: _guard.can(AppPermission.caseManage) ||
+                    _guard.role == AppRole.vaultOwner,
+                onOpenTemplate: (title, ast) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => UnifiedOcrEditorScreen(
+                        onSaveToVault: saveDraftToVault(widget.open),
+                        initialDocumentTitle: title,
+                        initialAst: ast,
+                      ),
+                    ),
+                  );
+                },
+              );
+            case NavDestinationId.archive:
+              return ArchiveTrashScreen(open: widget.open);
+            case NavDestinationId.trash:
+              return RecycleBinScreen(
+                repository: _docOpsRepo,
+                guard: _guard,
+                initialArabic: isArabic,
+              );
+            case NavDestinationId.settings:
+              return SettingsScreen(
+                repository: _settingsRepo,
+                guard: _guard,
+                extraTiles: vaultToolTiles(context, widget.open),
+                onCreateBackup: _createBackup,
+                onOpenUsersPermissions: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => UsersPermissionsScreen(
+                        repository: _usersRepo,
+                        guard: _guard,
+                        initialArabic: isArabic,
+                      ),
+                    ),
+                  );
+                },
+                onOpenBackupRestore: () {
+                  final svc = ProviderScope.containerOf(context).read(serviceProvider);
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => BackupRestoreScreen(
+                        session: widget.open.session,
+                        db: widget.open.db,
+                        service: svc,
+                        settingsRepository: _settingsRepo,
+                        guard: _guard,
+                        backupDirectory: backupDir(widget.open.session.dir.parent),
+                        initialArabic: isArabic,
+                      ),
+                    ),
+                  );
+                },
+              );
+          }
+        },
+      ),
+    );
+  }
+}
+
+class _CasesDirectoryView extends StatefulWidget {
+  const _CasesDirectoryView({
+    required this.caseRepo,
+    required this.isArabic,
+    required this.canCreate,
+    required this.onAddCase,
+    required this.onOpenCase,
+    required this.categories,
+    required this.onSetCategory,
+  });
+
+  final CategoriesRepository categories;
+  final Future<void> Function(String caseId) onSetCategory;
+
+  final CaseRepository caseRepo;
+  final bool isArabic;
+  final bool canCreate;
+  final VoidCallback onAddCase;
+  final void Function(String caseId) onOpenCase;
+
+  @override
+  State<_CasesDirectoryView> createState() => _CasesDirectoryViewState();
+}
+
+class _CasesDirectoryViewState extends State<_CasesDirectoryView> {
+  late Future<List<CourtCaseRecord>> _future = widget.caseRepo.listCases();
+  Map<String, String> _names = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNames();
+  }
+
+  Future<void> _loadNames() async {
+    final names = await widget.categories.namesByCase();
+    if (mounted) setState(() => _names = names);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      floatingActionButton: widget.canCreate
+          ? FloatingActionButton.extended(
+              onPressed: widget.onAddCase,
+              icon: const Icon(Icons.add),
+              label: Text(widget.isArabic ? 'إضافة قضية' : 'New Case'),
+            )
+          : null,
+      body: FutureBuilder<List<CourtCaseRecord>>(
+        future: _future,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final cases = snap.data ?? const [];
+          if (cases.isEmpty) {
+            return Center(
+              child: Text(
+                widget.isArabic
+                    ? 'لا توجد قضايا مسجلة بعد.'
+                    : 'No cases recorded yet.',
+              ),
+            );
+          }
+          return RefreshIndicator(
+            onRefresh: () async {
+              setState(() {
+ _future = widget.caseRepo.listCases();
+ });
+            },
+            child: ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: cases.length,
+              itemBuilder: (_, i) {
+                final c = cases[i];
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.gavel_outlined),
+                    title: Text(c.subject ?? c.externalCaseNumber ?? c.caseId),
+                    subtitle: Text([
+                      c.domainCode,
+                      c.statusCode,
+                      if (_names[c.caseId] != null) _names[c.caseId]!,
+                    ].join(' • ')),
+                    onLongPress: widget.canCreate
+                        ? () async {
+                            await widget.onSetCategory(c.caseId);
+                            await _loadNames();
+                          }
+                        : null,
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => widget.onOpenCase(c.caseId),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

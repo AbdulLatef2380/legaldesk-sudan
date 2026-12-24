@@ -1,0 +1,49 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/services.dart' show rootBundle;
+import 'core/export/pdf_unicode_writer.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
+import 'app/app.dart';
+import 'app/bootstrap.dart';
+import 'core/storage/vault.dart';
+import 'core/security/temp_file_hygiene.dart';
+
+class SecureKeyStore implements KeyStore {
+  final _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
+  @override
+  Future<String?> read(String k) => _storage.read(key: k);
+
+  @override
+  Future<void> write(String k, String v) => _storage.write(key: k, value: v);
+
+  @override
+  Future<void> delete(String k) => _storage.delete(key: k);
+}
+
+Future<void> main() async {
+  bootstrapAppBindings();
+  final fontData = await rootBundle.load('assets/fonts/DejaVuSans.ttf');
+  PdfFont.instance = PdfFont(Uint8List.sublistView(fontData));
+  try {
+    // بقايا مؤقتة من جلسة سابقة (طباعة، OCR).
+    await TempFileHygiene.wipeTempDirectory(await getTemporaryDirectory());
+  } catch (_) {}
+  final base = await getApplicationSupportDirectory();
+  runApp(
+    ProviderScope(
+      overrides: [
+        serviceProvider.overrideWithValue(
+          VaultService(Directory('${base.path}/vaults'), SecureKeyStore()),
+        ),
+      ],
+      child: LegalDeskApp(delegates: GlobalMaterialLocalizations.delegates),
+    ),
+  );
+}

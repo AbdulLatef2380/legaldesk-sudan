@@ -1,0 +1,553 @@
+import 'package:drift/drift.dart' show Variable;
+import '../../../vault_tools/vault_tools.dart';
+import '../../../../core/platform/pdf_render_service.dart';
+import '../../../documents/data/document_classification_repository.dart';
+import '../../../documents/domain/document_classification.dart';
+import '../../../documents/presentation/document_preview_screen.dart';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import '../../../documents/data/document_operations_repository.dart';
+import '../../../document_editor/presentation/unified_ocr_editor_screen.dart';
+import '../../../ocr/data/ocr_workspace_repository.dart';
+import '../../../ocr/data/tesseract_ocr_and_benchmark.dart';
+import '../../../ocr/domain/ocr_document_models.dart';
+import '../../../ocr/domain/ocr_engine.dart';
+import '../../../../core/backup/backup.dart';
+import '../../../../core/security/app_error.dart';
+import '../../../../core/permissions/rbac.dart';
+import '../../../../core/storage/saf_service.dart';
+import '../../../archive/data/archive_repository.dart';
+import '../../../documents/data/document_repository.dart';
+import '../../../documents/domain/document_record.dart';
+import '../../../image_editor/presentation/image_derivative_editor_screen.dart';
+import '../vault_home_screen.dart';
+import '../../../documents/presentation/document_extras.dart';
+
+/// شاشة المستندات الأصلية + استيراد وتصدير عبر Android SAF (Document Picker).
+class DocumentsSafScreen extends StatefulWidget {
+  const DocumentsSafScreen({
+    super.key,
+    required this.open,
+    this.saf = const MethodChannelSafService(),
+  });
+
+  final OpenVault open;
+  final SafService saf;
+
+  @override
+  State<DocumentsSafScreen> createState() => _DocumentsSafScreenState();
+}
+
+class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
+  late final PermissionGuard _guard = widget.open.guard;
+  late final DocumentRepository _docsRepo =
+      DocumentRepository(widget.open.db, widget.open.session, _guard);
+  late final ArchiveRepository _archiveRepo =
+      ArchiveRepository(widget.open.db, _guard);
+
+  late final DocumentOperationsRepository _opsRepo =
+      DocumentOperationsRepository(widget.open.db, _guard,
+          session: widget.open.session);
+  late final OcrWorkspaceRepository _ocrRepo =
+      OcrWorkspaceRepository(widget.open.db, _guard);
+
+  bool _busy = false;
+  late Future<List<DocumentRecord>> _docsFuture = _load();
+  (String, String)? _folder; // المجلد المعروض
+  bool _showArchived = false;
+  static const _pdf = PdfRenderService();
+
+  Future<void> _openOrShare(DocumentRecord doc, bool share) => _run(() async {
+        _guard.require(AppPermission.documentExport);
+        final ok = await choose(context, 'ستُنشأ نسخة مؤقتة غير مشفرة لتطبيق آخر',
+            const [(true, 'متابعة'), (false, 'إلغاء')]);
+        if (ok != true) return null;
+        final bytes = Uint8List.fromList(await _docsRepo.readVerifiedOriginal(doc.documentId));
+        await widget.open.db.logAudit(
+            action: share ? 'document.share' : 'document.open_external',
+            entityType: 'document',
+            entityId: doc.documentId,
+            actorId: widget.open.userId);
+        await platformChannel.invokeMethod('openOrShare', {
+          'fileName': doc.originalName,
+          'mimeType': doc.mimeType,
+          'bytes': bytes,
+          'share': share,
+        });
+        return null;
+      });
+
+  Future<void> _fields(DocumentRecord doc) => _run(() async {
+        await editCustomFields(
+          context,
+          widget.open,
+          doc.documentId,
+          (key, label) => _archiveRepo.defineCustomField(
+              entityType: 'document', fieldKey: key, labelAr: label),
+          (fieldId, value) => _archiveRepo.setCustomFieldValue(
+              entityType: 'document',
+              entityId: doc.documentId,
+              fieldId: fieldId,
+              value: value),
+        );
+        return null;
+      });
+
+  Future<void> _versions(DocumentRecord doc) => _run(() async {
+        final rows = await widget.open.db.customSelect(
+          'SELECT version_id, version_kind, created_at FROM document_versions '
+          'WHERE document_id = ? ORDER BY created_at DESC',
+          variables: [Variable.withString(doc.documentId)],
+        ).get();
+        if (rows.isEmpty) return 'لا توجد إصدارات سابقة.';
+        if (!mounted) return null;
+        final id = await choose(context, 'استعادة إصدار', [
+          for (final r in rows)
+            (r.data['version_id'] as String, '${r.data['version_kind']} — ${r.data['created_at']}'),
+        ]);
+        if (id == null) return null;
+        await _opsRepo.restoreDocumentVersion(documentId: doc.documentId, sourceVersionId: id);
+        return 'استُعيد الإصدار.';
+      });
+
+  Future<void> _folderAction(String action) async {
+    final folder = _folder!;
+    final input = await askDialog(
+        context, action == 'rename' ? 'الاسم الجديد للمجلد' : 'سبب حذف المجلد');
+    if (input == null || input.trim().isEmpty) return;
+    await _run(() async {
+      if (action == 'rename') {
+        await _opsRepo.renameFolder(folder.$1, input);
+        _folder = (folder.$1, input.trim());
+        return 'تغير اسم المجلد.';
+      }
+      final result = await _opsRepo.safeDeleteFolder(folderId: folder.$1, reason: input);
+      if (!result.deleted) return 'لم يُحذف: المجلد يحوي مستندات مرتبطة.';
+      _folder = null;
+      return 'حُذف المجلد.';
+    });
+  }
+
+  int _limit = 50;
+
+  Future<List<DocumentRecord>> _load() => _docsRepo.page(
+      folderId: _folder?.$1, archived: _showArchived, limit: _limit);
+
+  void _refresh() {
+    _docsFuture = _load();
+  }
+
+  Future<void> _browse() async {
+    final folders = await _opsRepo.listFolders();
+    if (!mounted) return;
+    final chosen = await _pick<(String, String)>('عرض',
+        [('', 'كل المستندات'), ('@', 'الأرشيف'), ...folders], (f) => f.$2);
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _showArchived = chosen.$1 == '@';
+      _folder = chosen.$1.isEmpty || chosen.$1 == '@' ? null : chosen;
+      _refresh();
+    });
+  }
+
+  Future<void> _preview(DocumentRecord doc) async {
+    await _run(() async {
+      final bytes = Uint8List.fromList(await _docsRepo.readVerifiedOriginal(doc.documentId));
+      if (!mounted) return null;
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) =>
+            DocumentPreviewScreen(name: doc.originalName, mimeType: doc.mimeType, bytes: bytes),
+      ));
+      return null;
+    });
+  }
+
+  Future<void> _archiveOrRestore(DocumentRecord doc) => _run(() async {
+        if (_showArchived) {
+          await _opsRepo.setDocumentPinned(doc.documentId, false); // يعيد الحالة إلى active
+          return 'أعيد المستند من الأرشيف.';
+        }
+        await _opsRepo.archiveDocument(doc.documentId);
+        return 'أُرشف المستند.';
+      });
+
+  Future<void> _copy(DocumentRecord doc) => _run(() async {
+        await _opsRepo.copyDocument(sourceDocumentId: doc.documentId);
+        return 'أُنشئت نسخة.';
+      });
+
+  Future<void> _classify(DocumentRecord doc) async {
+    final c = await _pick('تصنيف المستند', DocumentClassification.values, (e) => e.labelAr);
+    if (c == null) return;
+    await _run(() async {
+      await DocumentClassificationRepository(widget.open.db, _guard)
+          .classifyDocument(documentId: doc.documentId, classification: c);
+      return 'حُفظ التصنيف.';
+    });
+  }
+
+  Future<void> _tag(DocumentRecord doc) async {
+    final current = await _archiveRepo.listTagsForDocument(doc.documentId);
+    if (!mounted) return;
+    final tag = await askDialog(context,
+        current.isEmpty ? 'وسم جديد' : 'وسم جديد (الحالية: ${current.join('، ')})');
+    if (tag == null || tag.trim().isEmpty) return;
+    await _run(() async {
+      await _archiveRepo.tagDocument(doc.documentId, tag.trim());
+      return 'أضيف الوسم.';
+    });
+  }
+
+  Future<void> _run(Future<String?> Function() action) async {
+    setState(() => _busy = true);
+    String? msg;
+    try {
+      msg = await action();
+    } on AppError catch (e) {
+      msg = e.messageAr;
+    } on PlatformException catch (e) {
+      msg = e.message ?? 'فشلت العملية';
+    } catch (_) {
+      msg = 'فشلت العملية';
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _refresh();
+    });
+    if (msg != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  Future<void> _importViaSaf() async {
+    await _run(() async {
+      final picked = await widget.saf.pickDocument();
+      if (picked == null) return null;
+      final doc = await _docsRepo.importOriginal(
+        originalName: picked.name,
+        bytes: picked.bytes,
+        mimeType: picked.mimeType,
+        source: 'android_saf',
+      );
+      final dups = await _archiveRepo.findDuplicateDocumentsBySha256(doc.sha256);
+      if (dups.length > 1) {
+        return 'تم الاستيراد (تنبيه: توجد نسخة مطابقة رقمياً في الخزينة).';
+      }
+      return 'تم استيراد الأصل وحفظه مشفراً ببصمة SHA-256.';
+    });
+  }
+
+  Future<void> _exportBackupViaSaf() async {
+    final pass = await askDialog(
+      context,
+      'كلمة مرور النسخة للتصدير الخارجي (8 أحرف على الأقل)',
+      hide: true,
+    );
+    if (pass == null) return;
+    await _run(() async {
+      _guard.require(AppPermission.backupCreate);
+      final res = await createBackup(widget.open.session, widget.open.db, pass);
+      final ok = await widget.saf.saveExportFile(
+        fileName: 'legaldesk-backup-${DateTime.now().millisecondsSinceEpoch}.ldb',
+        mimeType: 'application/octet-stream',
+        bytes: Uint8List.fromList(res.bytes),
+      );
+      return ok ? 'تم تصدير النسخة المشفرة عبر SAF.' : 'أُلغي التصدير.';
+    });
+  }
+
+  Future<void> _verifyAndExportDoc(DocumentRecord doc) async {
+    await _run(() async {
+      _guard.require(AppPermission.documentExport);
+      final clear = await _docsRepo.readVerifiedOriginal(doc.documentId);
+      final ok = await widget.saf.saveExportFile(
+        fileName: doc.originalName,
+        mimeType: doc.mimeType,
+        bytes: Uint8List.fromList(clear),
+      );
+      return ok
+          ? 'تم التحقق من البصمة وتصدير النسخة.'
+          : 'البصمة سليمة (أُلغي التصدير).';
+    });
+  }
+
+  Future<void> _editImage(DocumentRecord doc) async {
+    try {
+      final bytes = await _docsRepo.readVerifiedOriginal(doc.documentId);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ImageDerivativeEditorScreen(
+            open: widget.open,
+            documentId: doc.documentId,
+            originalName: doc.originalName,
+            initialBytes: Uint8List.fromList(bytes),
+          ),
+        ),
+      );
+    } on AppError catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.messageAr)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذّرت قراءة الصورة الأصلية.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _softDelete(DocumentRecord doc) async {
+    final reason = await askDialog(context, 'سبب نقل المستند إلى السلة');
+    if (reason == null || reason.trim().isEmpty) return;
+    await _run(() async {
+      await _archiveRepo.softDeleteDocument(
+        documentId: doc.documentId,
+        reason: reason,
+      );
+      return 'نُقل المستند إلى سلة المحذوفات.';
+    });
+  }
+
+  Future<T?> _pick<T>(String title, List<T> values, String Function(T) label) => showDialog<T>(
+        context: context,
+        builder: (d) => SimpleDialog(title: Text(title), children: [
+          for (final v in values)
+            SimpleDialogOption(onPressed: () => Navigator.pop(d, v), child: Text(label(v))),
+        ]),
+      );
+
+  Future<void> _openText(OcrTextDocument doc) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => UnifiedOcrEditorScreen(
+        onSaveToVault: saveDraftToVault(widget.open),
+        initialDocumentTitle: 'نص مستخرج',
+        initialAst: OcrTextProcessor.toDocumentAst(doc, title: 'نص مستخرج'),
+        ocrTextId: doc.textId,
+        ocrWorkspace: _ocrRepo,
+      ),
+    ));
+  }
+
+  Future<void> _runOcr(DocumentRecord doc) async {
+    final lang = await _pick('لغة المستند', const ['ara', 'eng'],
+        (l) => l == 'ara' ? 'العربية' : 'الإنجليزية');
+    if (lang == null) return;
+    String? textId;
+    await _run(() async {
+      final bytes = Uint8List.fromList(await _docsRepo.readVerifiedOriginal(doc.documentId));
+      final repo = OcrAndDerivativeRepository(widget.open.db, widget.open.session);
+      final isPdf = doc.mimeType == 'application/pdf';
+      final pages = isPdf ? await _pdf.pageCount(bytes) : 1;
+      for (var i = 0; i < pages; i++) {
+        final id = await repo.runAndSaveOcr(
+          engine: const MethodChannelTesseractOcrEngine(),
+          documentId: doc.documentId,
+          imageBytes: isPdf ? await _pdf.renderPage(bytes, i) : bytes,
+          language: lang,
+          pageNo: i + 1,
+        );
+        textId ??= id;
+      }
+      return pages > 1 ? 'استُخرج نص $pages صفحة؛ بقية الصفحات في «النصوص المستخرجة».' : null;
+    });
+    if (textId == null || !mounted) return;
+    final result = await _ocrRepo.getOcrDocument(textId!);
+    if (mounted) await _openText(result);
+  }
+
+  Future<void> _showTexts(DocumentRecord doc) async {
+    final texts = await _ocrRepo.listOcrForDocument(doc.documentId);
+    if (!mounted) return;
+    if (texts.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('لا توجد نصوص مستخرجة.')));
+      return;
+    }
+    final chosen = await _pick('النصوص المستخرجة', texts, (t) => 'صفحة ${t.pageNo} — ${t.createdAt}');
+    if (chosen != null && mounted) await _openText(chosen);
+  }
+
+  Future<void> _rename(DocumentRecord doc) async {
+    final name = await askDialog(context, 'الاسم الجديد (مع الامتداد)');
+    if (name == null || name.trim().isEmpty) return;
+    await _run(() async {
+      await _opsRepo.editDocumentDetails(documentId: doc.documentId, newName: name);
+      return 'تمت إعادة التسمية.';
+    });
+  }
+
+  Future<void> _move(DocumentRecord doc) async {
+    final folders = await _opsRepo.listFolders();
+    if (!mounted) return;
+    final chosen = await _pick<(String, String)>(
+        'إضافة إلى مجلد', [...folders, ('', '+ مجلد جديد')], (f) => f.$2);
+    if (chosen == null || !mounted) return;
+    var folderId = chosen.$1;
+    String? name;
+    if (folderId.isEmpty) {
+      name = await askDialog(context, 'اسم المجلد');
+      if (name == null || name.trim().isEmpty) return;
+    }
+    await _run(() async {
+      if (name != null) folderId = await _opsRepo.createFolder(name: name);
+      await _opsRepo.moveDocumentToFolder(documentId: doc.documentId, toFolderId: folderId);
+      return 'أضيف المستند إلى المجلد.';
+    });
+  }
+
+  Future<void> _search() async {
+    final query = await askDialog(context, 'بحث في المستندات والمجلدات');
+    if (query == null || query.trim().isEmpty) return;
+    final hits = await _opsRepo.globalSearch(query);
+    final docs = await _docsRepo.list();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (d) => SimpleDialog(title: Text('النتائج (${hits.length})'), children: [
+        for (final h in hits)
+          ListTile(
+            leading: Icon(h.entityType == 'folder' ? Icons.folder_outlined : Icons.description_outlined),
+            title: Text(h.title),
+            subtitle: h.subtitle == null ? null : Text(h.subtitle!),
+            onTap: h.entityType != 'document'
+                ? null
+                : () {
+                    Navigator.pop(d);
+                    final match = docs.where((x) => x.documentId == h.entityId);
+                    if (match.isNotEmpty) _verifyAndExportDoc(match.first);
+                  },
+          ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(_folder?.$2 ?? (_showArchived ? 'الأرشيف' : 'المستندات')),
+          actions: [
+            if (_folder != null)
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.edit_note),
+                onSelected: _folderAction,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'rename', child: Text('إعادة تسمية المجلد')),
+                  PopupMenuItem(value: 'delete', child: Text('حذف المجلد')),
+                ],
+              ),
+            IconButton(
+              tooltip: 'المجلدات والأرشيف',
+              icon: const Icon(Icons.folder_open),
+              onPressed: _busy ? null : _browse,
+            ),
+            IconButton(
+              tooltip: 'بحث',
+              icon: const Icon(Icons.search),
+              onPressed: _busy ? null : _search,
+            ),
+            IconButton(
+              tooltip: 'تصدير نسخة احتياطية خارجياً',
+              icon: const Icon(Icons.save_alt),
+              onPressed: _busy ? null : _exportBackupViaSaf,
+            ),
+          ],
+        ),
+        body: _busy
+            ? const Center(child: CircularProgressIndicator())
+            : FutureBuilder<List<DocumentRecord>>(
+                future: _docsFuture,
+                builder: (_, snap) {
+                  final list = snap.data ?? const <DocumentRecord>[];
+                  if (list.isEmpty) {
+                    return const Center(
+                      child: Text('لا توجد مستندات هنا.'),
+                    );
+                  }
+                  return ListView(
+                    children: [
+                      for (final d in list)
+                        ListTile(
+                          leading: const Icon(Icons.insert_drive_file_outlined),
+                          title: Text(d.originalName),
+                          subtitle: Text(
+                            '${d.sizeBytes} بايت — ${d.mimeType}\nSHA-256: ${d.sha256.substring(0, 12)}...',
+                          ),
+                          isThreeLine: true,
+                          onTap: () => _preview(d),
+                          trailing: PopupMenuButton<String>(
+                            onSelected: (v) {
+                              if (v == 'export') _verifyAndExportDoc(d);
+                              if (v == 'edit_image') _editImage(d);
+                              if (v == 'trash') _softDelete(d);
+                              if (v == 'ocr') _runOcr(d);
+                              if (v == 'texts') _showTexts(d);
+                              if (v == 'rename') _rename(d);
+                              if (v == 'move') _move(d);
+                              if (v == 'archive') _archiveOrRestore(d);
+                              if (v == 'copy') _copy(d);
+                              if (v == 'classify') _classify(d);
+                              if (v == 'tag') _tag(d);
+                              if (v == 'open') _openOrShare(d, false);
+                              if (v == 'share') _openOrShare(d, true);
+                              if (v == 'fields') _fields(d);
+                              if (v == 'versions') _versions(d);
+                            },
+                            itemBuilder: (_) => [
+                              for (final (k, label) in const [
+                                ('open', 'فتح بتطبيق آخر'),
+                                ('share', 'مشاركة'),
+                                ('fields', 'الحقول المخصصة'),
+                                ('versions', 'الإصدارات'),
+                              ])
+                                PopupMenuItem(value: k, child: Text(label)),
+                              const PopupMenuItem(
+                                value: 'export',
+                                child: Text('تحقق وتصدير (SAF)'),
+                              ),
+                              if (d.mimeType.startsWith('image/'))
+                                const PopupMenuItem(
+                                  value: 'edit_image',
+                                  child: Text('تحرير الصورة'),
+                                ),
+                              if (d.mimeType.startsWith('image/') || d.mimeType == 'application/pdf') ...const [
+                                PopupMenuItem(value: 'ocr', child: Text('استخراج النص (OCR)')),
+                                PopupMenuItem(value: 'texts', child: Text('النصوص المستخرجة')),
+                              ],
+                              const PopupMenuItem(value: 'rename', child: Text('إعادة تسمية')),
+                              const PopupMenuItem(value: 'move', child: Text('إضافة إلى مجلد')),
+                              const PopupMenuItem(value: 'copy', child: Text('إنشاء نسخة')),
+                              const PopupMenuItem(value: 'classify', child: Text('تصنيف')),
+                              const PopupMenuItem(value: 'tag', child: Text('إضافة وسم')),
+                              PopupMenuItem(
+                                  value: 'archive',
+                                  child: Text(_showArchived ? 'إلغاء الأرشفة' : 'أرشفة')),
+                              const PopupMenuItem(
+                                value: 'trash',
+                                child: Text('نقل إلى السلة'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (list.length >= _limit)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _limit += 50;
+                            _refresh();
+                          }),
+                          child: const Text('عرض المزيد'),
+                        ),
+                    ],
+                  );
+                },
+              ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _busy ? null : _importViaSaf,
+          icon: const Icon(Icons.upload_file),
+          label: const Text('استيراد ملف (SAF)'),
+        ),
+      );
+}

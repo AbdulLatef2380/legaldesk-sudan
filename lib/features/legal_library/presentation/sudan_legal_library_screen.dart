@@ -1,0 +1,399 @@
+import 'library_tools_screen.dart';
+import 'package:flutter/material.dart';
+import '../../document_editor/domain/document_ast.dart';
+import '../../government_services/data/government_procedures_repository.dart';
+import '../data/lessons_glossary_repository.dart';
+import '../data/sudan_laws_repository.dart';
+import '../../government_services/domain/government_procedures_models.dart';
+import '../domain/legal_glossary_catalog.dart';
+import '../domain/lessons_glossary_models.dart';
+import '../../templates/domain/sudan_legal_templates_catalog.dart';
+
+/// واجهة المكتبة القانونية والحكومية السودانية المستقلة (5 تبويبات):
+/// 1) القوانين السودانية
+/// 2) المعاملات الحكومية
+/// 3) نماذج قانونية جاهزة
+/// 4) الدروس والإجراءات والأدلة
+/// 5) القاموس القانوني
+class SudanLegalLibraryScreen extends StatefulWidget {
+  const SudanLegalLibraryScreen({
+    super.key,
+    required this.lawsRepository,
+    required this.proceduresRepository,
+    required this.lessonsGlossaryRepository,
+    this.initialArabic = true,
+    this.canSeedCatalog = false,
+    this.onOpenTemplate,
+  });
+
+  final SudanLawsRepository lawsRepository;
+  final GovernmentProceduresRepository proceduresRepository;
+  final LessonsGlossaryRepository lessonsGlossaryRepository;
+  final bool initialArabic;
+  final bool canSeedCatalog;
+  final void Function(String title, DocumentAst ast)? onOpenTemplate;
+
+  @override
+  State<SudanLegalLibraryScreen> createState() =>
+      _SudanLegalLibraryScreenState();
+}
+
+class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
+  late bool _isArabic = widget.initialArabic;
+  String _search = '';
+  bool _loading = true;
+  bool _seeding = false;
+
+  List<Map<String, Object?>> _instruments = const [];
+  List<GovernmentProcedureRecord> _procedures = const [];
+  List<KnowledgeEntryRecord> _lessonsAndGuides = const [];
+  List<KnowledgeEntryRecord> _glossaryEntries = const [];
+
+  String _t(String ar, String en) => _isArabic ? ar : en;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  Future<void> _loadAll() async {
+    setState(() => _loading = true);
+    try {
+      final q = _search.trim().isEmpty ? null : _search.trim();
+      final instruments = await widget.lawsRepository.listInstruments();
+      final procedures =
+          await widget.proceduresRepository.searchProcedures(queryText: q);
+      final lessons = await widget.lessonsGlossaryRepository.searchEntries(
+        kind: KnowledgeEntryKind.lesson,
+        queryText: q,
+      );
+      final guides = await widget.lessonsGlossaryRepository.searchEntries(
+        kind: KnowledgeEntryKind.procedureGuide,
+        queryText: q,
+      );
+      final glossary = await widget.lessonsGlossaryRepository.searchEntries(
+        kind: KnowledgeEntryKind.glossary,
+        queryText: q,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _instruments = instruments;
+        _procedures = procedures;
+        _lessonsAndGuides = [...lessons, ...guides];
+        _glossaryEntries = glossary;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _seedDefaults() async {
+    setState(() => _seeding = true);
+    try {
+      await widget.lawsRepository.seedCoreLawsCatalog();
+      await widget.lessonsGlossaryRepository.seedCoreGlossary();
+      await _loadAll();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              'تمت تهيئة فهرس التشريعات والقاموس التمهيدي (غير معتمد رسمياً).',
+              'Seeded starter laws index and glossary (unverified).',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _seeding = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
+      child: DefaultTabController(
+        length: 5,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              _t(
+                'المكتبة القانونية والحكومية السودانية',
+                'Sudanese Legal & Government Library',
+              ),
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'المواد والمعاملات',
+                icon: const Icon(Icons.edit_note),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => LibraryToolsScreen(
+                    laws: widget.lawsRepository,
+                    procedures: widget.proceduresRepository,
+                  ),
+                )),
+              ),
+              if (widget.canSeedCatalog)
+                TextButton.icon(
+                  onPressed: _seeding ? null : _seedDefaults,
+                  icon: const Icon(Icons.playlist_add_outlined, size: 18),
+                  label: Text(_t('تهيئة الفهرس', 'Seed Index')),
+                ),
+              TextButton.icon(
+                onPressed: () => setState(() => _isArabic = !_isArabic),
+                icon: const Icon(Icons.language, size: 18),
+                label: Text(_isArabic ? 'EN' : 'عربي'),
+              ),
+            ],
+            bottom: TabBar(
+              isScrollable: true,
+              tabs: [
+                Tab(text: _t('القوانين السودانية', 'Sudanese Laws')),
+                Tab(text: _t('المعاملات الحكومية', 'Gov Procedures')),
+                Tab(text: _t('نماذج قانونية', 'Legal Templates')),
+                Tab(text: _t('الدروس والأدلة', 'Lessons & Guides')),
+                Tab(text: _t('القاموس القانوني', 'Legal Glossary')),
+              ],
+            ),
+          ),
+          body: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                child: TextField(
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: _t(
+                      'ابحث في المكتبة المعرفية المستقلة...',
+                      'Search independent knowledge library...',
+                    ),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (v) {
+                    _search = v;
+                    _loadAll();
+                  },
+                ),
+              ),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : TabBarView(
+                        children: [
+                          _buildLawsTab(),
+                          _buildProceduresTab(),
+                          _buildTemplatesTab(),
+                          _buildLessonsTab(),
+                          _buildGlossaryTab(),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLawsTab() {
+    final q = _search.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? _instruments
+        : _instruments.where((row) {
+            final t = '${row['title'] ?? ''} ${row['domain_code'] ?? ''}';
+            return t.toLowerCase().contains(q);
+          }).toList();
+
+    if (filtered.isEmpty) {
+      return _empty(
+        _t(
+          'لا توجد تشريعات مدرجة بعد. يمكنك تهيئة الفهرس التمهيدي لإضافة القوانين السبعة الأساسية دون اختلاق نصوص مواد.',
+          'No laws indexed yet. Seed the starter catalog without fabricated article texts.',
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: filtered.length,
+      itemBuilder: (_, i) {
+        final law = filtered[i];
+        final title = (law['title'] as String?) ?? '-';
+        final year = law['year'];
+        final status = (law['verification_status'] as String?) ?? 'unverified';
+        return Card(
+          child: ListTile(
+            leading: const Icon(Icons.balance_outlined),
+            title: Text(year == null ? title : '$title ($year)'),
+            subtitle: Text(
+              '${law['domain_code'] ?? ''} • ${_t('حالة التحقق:', 'Status:')} $status',
+            ),
+            trailing: Icon(
+                status == 'verified'
+                    ? Icons.verified_outlined
+                    : Icons.warning_amber_outlined,
+                size: 18),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildProceduresTab() {
+    if (_procedures.isEmpty) {
+      return _empty(
+        _t(
+          'لا توجد معاملات حكومية مسجلة بعد. أي متطلب أو رسوم غير مؤكدة تُوسم بأنها تحتاج إلى تأكيد.',
+          'No government procedures recorded yet. Unverified requirements are flagged as needs confirmation.',
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: _procedures.length,
+      itemBuilder: (_, i) {
+        final p = _procedures[i];
+        return Card(
+          child: ListTile(
+            leading: const Icon(Icons.account_balance_outlined),
+            title: Text(p.procedureName),
+            subtitle: Text(
+              '${p.competentAuthority} • ${p.verificationStatus.labelAr}',
+            ),
+            trailing: Text(
+              '${p.requiredDocuments.length} ${_t('مستند', 'docs')}',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTemplatesTab() {
+    final q = _search.trim().toLowerCase();
+    final templates = SudanLegalTemplatesCatalog.templates.where((tpl) {
+      if (q.isEmpty) return true;
+      return tpl.titleAr.toLowerCase().contains(q) ||
+          tpl.kind.code.toLowerCase().contains(q);
+    }).toList();
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: templates.length,
+      itemBuilder: (_, i) {
+        final tpl = templates[i];
+        return Card(
+          child: ListTile(
+            leading: const Icon(Icons.article_outlined),
+            title: Text(tpl.titleAr),
+            subtitle: Text(tpl.disclaimerAr),
+            trailing: widget.onOpenTemplate == null
+                ? null
+                : TextButton.icon(
+                    onPressed: () =>
+                        widget.onOpenTemplate!(tpl.titleAr, tpl.ast),
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: Text(_t('فتح في المحرر', 'Edit')),
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLessonsTab() {
+    if (_lessonsAndGuides.isEmpty) {
+      return _empty(
+        _t(
+          'لا توجد دروس قانونية أو أدلة إجرائية مضافة بعد.',
+          'No lessons or procedure guides added yet.',
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: _lessonsAndGuides.length,
+      itemBuilder: (_, i) {
+        final entry = _lessonsAndGuides[i];
+        return Card(
+          child: ListTile(
+            leading: const Icon(Icons.school_outlined),
+            title: Text(entry.titleOrTerm),
+            subtitle: Text(entry.bodyOrDefinition),
+            trailing: Text(
+              entry.kind.labelAr,
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildGlossaryTab() {
+    if (_glossaryEntries.isNotEmpty) {
+      return ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: _glossaryEntries.length,
+        itemBuilder: (_, i) {
+          final term = _glossaryEntries[i];
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.menu_book_outlined),
+              title: Text(term.titleOrTerm),
+              subtitle: Text(
+                '${term.bodyOrDefinition}'
+                '${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}',
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    // عرض تعريفي للقاموس التمهيدي (8 مصطلحات) عند عدم تهيئة الجدول بعد.
+    final q = _search.trim().toLowerCase();
+    final fallback = LegalGlossaryCatalog.catalog.where((e) {
+      if (q.isEmpty) return true;
+      return e.term.toLowerCase().contains(q) ||
+          e.definitionAr.toLowerCase().contains(q);
+    }).toList();
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: fallback.length,
+      itemBuilder: (_, i) {
+        final term = fallback[i];
+        return Card(
+          child: ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: Text(term.term),
+            subtitle: Text(
+              '${term.definitionAr}${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}',
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _empty(String text) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.grey),
+          ),
+        ),
+      );
+}

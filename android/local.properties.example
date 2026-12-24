@@ -1,0 +1,4 @@
+# انسخ هذا الملف إلى android/local.properties (المسارات تختلف بحسب جهازك، ولا يُحفظ هذا الملف في git).
+# flutter pub get / Android Studio يُنشئان local.properties تلقائياً عادة؛ إن لم يحدث، أنشئه يدوياً كما يلي:
+sdk.dir=/path/to/Android/sdk
+flutter.sdk=/path/to/flutter
