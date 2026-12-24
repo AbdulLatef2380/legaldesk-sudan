@@ -10,6 +10,7 @@ import 'package:legaldesk/features/ocr/data/ocr_workspace_repository.dart';
 import 'package:legaldesk/features/ocr/data/tesseract_ocr_and_benchmark.dart';
 import 'package:legaldesk/features/ocr/domain/ocr_document_models.dart';
 import 'package:legaldesk/features/ocr/domain/ocr_engine.dart';
+import 'package:legaldesk/core/export/pdf_unicode_writer.dart';
 import '../security/vault_test.dart' show MemKeyStore;
 
 class _FakeArabicOcrEngine implements OcrEngine {
@@ -31,6 +32,9 @@ class _FakeArabicOcrEngine implements OcrEngine {
 }
 
 void main() {
+  setUpAll(() => PdfFont.instance =
+      PdfFont(File('assets/fonts/DejaVuSans.ttf').readAsBytesSync()));
+
   test('OcrTextProcessor detects Arabic/English/Mixed & splits paragraphs cleanly', () {
     expect(OcrTextProcessor.detectLanguage('محكمة الخرطوم'), OcrDetectedLanguage.arabic);
     expect(OcrTextProcessor.detectLanguage('Supreme Court Notice'), OcrDetectedLanguage.english);
@@ -100,7 +104,7 @@ void main() {
       textId: textId,
       format: DocumentExportFormat.pdf,
     );
-    expect(utf8.decode(pdf.sublist(0, 8)), '%PDF-1.4');
+    expect(utf8.decode(pdf.sublist(0, 8)), '%PDF-1.5');
 
     final docx = await ws.exportOcrText(
       textId: textId,

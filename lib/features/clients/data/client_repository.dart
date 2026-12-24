@@ -64,11 +64,12 @@ class ClientRepository {
     final q = query.trim();
     final rows = q.isEmpty
         ? await _db
-            .customSelect('SELECT * FROM clients ORDER BY created_at DESC')
+            .customSelect("SELECT * FROM clients WHERE ${_db.clientScope('clients')} ORDER BY created_at DESC")
             .get()
         : await _db
             .customSelect(
-              'SELECT * FROM clients WHERE full_name LIKE ? OR legal_name LIKE ? '
+              'SELECT * FROM clients WHERE (full_name LIKE ? OR legal_name LIKE ?) '
+              'AND ${_db.clientScope('clients')} '
               'ORDER BY created_at DESC',
               variables: [
                 Variable.withString('%$q%'),

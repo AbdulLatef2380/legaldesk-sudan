@@ -1,3 +1,6 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'library_tools_screen.dart';
 import 'library_files_tab.dart';
 import '../data/library_files_repository.dart';
@@ -11,6 +14,8 @@ import '../domain/legal_glossary_catalog.dart';
 import '../domain/lessons_glossary_models.dart';
 import '../domain/sudan_laws_models.dart';
 import '../../templates/domain/sudan_legal_templates_catalog.dart';
+import '../../government_services/presentation/procedure_detail_screen.dart';
+import '../domain/legal_lessons_outline.dart';
 
 /// واجهة المكتبة القانونية والحكومية السودانية المستقلة (5 تبويبات):
 /// 1) القوانين السودانية
@@ -125,7 +130,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
       child: DefaultTabController(
         length: widget.filesRepository == null ? 5 : 6,
         child: Scaffold(
-          appBar: AppBar(
+          appBar: PaneAppBar(
             title: Text(
               _t(
                 'المكتبة القانونية والحكومية السودانية',
@@ -135,7 +140,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
             actions: [
               IconButton(
                 tooltip: 'المواد والمعاملات',
-                icon: const Icon(Icons.edit_note),
+                icon: const Icon(AppIcons.editNote),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => LibraryToolsScreen(
                     laws: widget.lawsRepository,
@@ -146,12 +151,12 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
               if (widget.canSeedCatalog)
                 TextButton.icon(
                   onPressed: _seeding ? null : _seedDefaults,
-                  icon: const Icon(Icons.playlist_add_outlined, size: 18),
+                  icon: const Icon(AppIcons.playlistAddOutlined, size: 18),
                   label: Text(_t('تهيئة الفهرس', 'Seed Index')),
                 ),
               TextButton.icon(
                 onPressed: () => setState(() => _isArabic = !_isArabic),
-                icon: const Icon(Icons.language, size: 18),
+                icon: const Icon(AppIcons.language, size: 18),
                 label: Text(_isArabic ? 'EN' : 'عربي'),
               ),
             ],
@@ -174,7 +179,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
                 child: TextField(
                   decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
+                    prefixIcon: const Icon(AppIcons.search),
                     hintText: _t(
                       'ابحث في المكتبة المعرفية المستقلة...',
                       'Search independent knowledge library...',
@@ -241,7 +246,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
         final status = LegalReviewStatus.fromCode(law['legal_review_status'] as String?);
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.balance_outlined),
+            leading: const Icon(AppIcons.balanceOutlined),
             title: Text(year == null || title.contains('$year') ? title : '$title ($year)'),
             subtitle: Text(
               '${law['status_note'] ?? ''}\n'
@@ -252,8 +257,8 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
             ),
             trailing: Icon(
                 status == LegalReviewStatus.reviewedBySpecialist
-                    ? Icons.verified_outlined
-                    : Icons.warning_amber_outlined,
+                    ? AppIcons.verifiedOutlined
+                    : AppIcons.warningAmberOutlined,
                 size: 18),
             onTap: () async {
               await Navigator.of(context).push(MaterialPageRoute(
@@ -288,7 +293,12 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
         final p = _procedures[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.account_balance_outlined),
+            leading: const Icon(AppIcons.accountBalanceOutlined),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ProcedureDetailScreen(procedure: p),
+              ),
+            ),
             title: Text(p.procedureName),
             subtitle: Text(
               '${p.competentAuthority} • ${p.verificationStatus.labelAr}\n'
@@ -298,7 +308,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
             ),
             trailing: Text(
               '${p.requiredDocuments.length} ${_t('مستند', 'docs')}',
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+              style: const TextStyle(fontSize: 12, color: kHintGrey),
             ),
           ),
         );
@@ -321,7 +331,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
         final tpl = templates[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.article_outlined),
+            leading: const Icon(AppIcons.articleOutlined),
             title: Text(tpl.titleAr),
             subtitle: Text(tpl.disclaimerAr),
             trailing: widget.onOpenTemplate == null
@@ -329,7 +339,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
                 : TextButton.icon(
                     onPressed: () =>
                         widget.onOpenTemplate!(tpl.titleAr, tpl.ast),
-                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    icon: const Icon(AppIcons.editOutlined, size: 16),
                     label: Text(_t('فتح في المحرر', 'Edit')),
                   ),
           ),
@@ -339,32 +349,42 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
   }
 
   Widget _buildLessonsTab() {
-    if (_lessonsAndGuides.isEmpty) {
-      return _empty(
-        _t(
-          'لا توجد دروس قانونية أو أدلة إجرائية مضافة بعد.',
-          'No lessons or procedure guides added yet.',
-        ),
-      );
-    }
+    final q = _search.trim();
+    final outline = LegalLessonsOutline.topics
+        .where((t) => q.isEmpty || t.$1.contains(q) || t.$2.contains(q))
+        .toList();
 
-    return ListView.builder(
+    return ListView(
       padding: const EdgeInsets.all(12),
-      itemCount: _lessonsAndGuides.length,
-      itemBuilder: (_, i) {
-        final entry = _lessonsAndGuides[i];
-        return Card(
-          child: ListTile(
-            leading: const Icon(Icons.school_outlined),
-            title: Text(entry.titleOrTerm),
-            subtitle: Text('${entry.bodyOrDefinition}\n${_provenanceLine(entry)}'),
-            trailing: Text(
-              entry.kind.labelAr,
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
+      children: [
+        for (final entry in _lessonsAndGuides)
+          Card(
+            child: ListTile(
+              leading: const Icon(AppIcons.schoolOutlined),
+              title: Text(entry.titleOrTerm),
+              subtitle: Text(
+                  '${entry.bodyOrDefinition}\n${_provenanceLine(entry)}'),
+              trailing: Text(
+                entry.kind.labelAr,
+                style: const TextStyle(fontSize: 11, color: kHintGrey),
+              ),
             ),
           ),
-        );
-      },
+        if (outline.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text(LegalLessonsOutline.noteAr,
+                style: TextStyle(color: kHintGrey)),
+          ),
+        for (final t in outline)
+          Card(
+            child: ListTile(
+              leading: const Icon(AppIcons.listAltOutlined),
+              title: Text(t.$1),
+              subtitle: Text(t.$2),
+            ),
+          ),
+      ],
     );
   }
 
@@ -377,11 +397,11 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
           final term = _glossaryEntries[i];
           return Card(
             child: ListTile(
-              leading: const Icon(Icons.menu_book_outlined),
+              leading: const Icon(AppIcons.menuBookOutlined),
               title: Text(term.titleOrTerm),
               subtitle: Text(
                 '${term.bodyOrDefinition}'
-                '${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}\n'
+                '${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${_refLabel(term.relatedSectionRef!)}"}\n'
                 '${_provenanceLine(term)}',
               ),
             ),
@@ -392,7 +412,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
 
     // عرض تعريفي للقاموس التمهيدي (8 مصطلحات) عند عدم تهيئة الجدول بعد.
     final q = _search.trim().toLowerCase();
-    final fallback = LegalGlossaryCatalog.catalog.where((e) {
+    final fallback = CoreGlossaryTerm.catalog.where((e) {
       if (q.isEmpty) return true;
       return e.term.toLowerCase().contains(q) ||
           e.definitionAr.toLowerCase().contains(q);
@@ -405,10 +425,10 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
         final term = fallback[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.menu_book_outlined),
+            leading: const Icon(AppIcons.menuBookOutlined),
             title: Text(term.term),
             subtitle: Text(
-              '${term.definitionAr}${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${term.relatedSectionRef}"}\n'
+              '${term.definitionAr}${term.relatedSectionRef == null ? "" : "\n${_t('المرجع:', 'Ref:')} ${_refLabel(term.relatedSectionRef!)}"}\n'
               '${_t('المصدر: محتوى تمهيدي داخل التطبيق • لم تُراجع', 'Built-in starter content • not reviewed')}',
             ),
           ),
@@ -416,6 +436,18 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
       },
     );
   }
+
+  static String _refLabel(String ref) =>
+      const {
+        'court_registry': 'سجل المحاكم',
+        'court_case_filing': 'رفع الدعوى',
+        'evidence_provenance': 'البينات',
+        'judgments': 'الأحكام',
+        'judgment_appeals': 'استئناف الأحكام',
+        'ready_templates_poa': 'نموذج التوكيل',
+        'judgment_execution': 'تنفيذ الأحكام',
+      }[ref] ??
+      ref;
 
   String _provenanceLine(KnowledgeEntryRecord e) =>
       '${_t('المصدر:', 'Source:')} ${e.sourceTitle ?? _t('غير محدد', 'none')}\n'
@@ -429,7 +461,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
           child: Text(
             text,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.grey),
+            style: const TextStyle(color: kHintGrey),
           ),
         ),
       );

@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import '../legal/presentation/legal_screens.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -157,13 +158,13 @@ Future<String?> _import(BuildContext context, OpenVault open, SafService saf) as
 /// زر في الشريط العلوي لكل الأدوار، حتى من لا يرى شاشة الإعدادات.
 Widget changePinButton(BuildContext context, OpenVault open) => IconButton(
       tooltip: 'تغيير رمزي',
-      icon: const Icon(Icons.password),
+      icon: const Icon(AppIcons.password),
       onPressed: () => _guarded(context, () => _changePin(context, open)),
     );
 
 Widget searchButton(BuildContext context, OpenVault open) => IconButton(
       tooltip: 'بحث شامل',
-      icon: const Icon(Icons.search),
+      icon: const Icon(AppIcons.search),
       onPressed: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => GlobalSearchScreen(service: GlobalSearchService(open.db)),
@@ -196,25 +197,25 @@ List<Widget> vaultToolTiles(
 }) =>
     [
       ListTile(
-        leading: const Icon(Icons.gavel_outlined),
+        leading: const Icon(AppIcons.gavelOutlined),
         title: const Text('القانونية والمساعدة'),
         onTap: () => openPage(context, const LegalHubScreen()),
       ),
       ListTile(
-        leading: const Icon(Icons.password),
+        leading: const Icon(AppIcons.password),
         title: const Text('تغيير رمزي'),
         onTap: () => _guarded(context, () => _changePin(context, open)),
       ),
       if (open.role == AppRole.vaultOwner)
         ListTile(
-          leading: const Icon(Icons.fingerprint),
+          leading: const Icon(AppIcons.fingerprint),
           title: const Text('الدخول بالبصمة (تفعيل/إلغاء)'),
           subtitle: const Text('أي بصمة مسجلة على هذا الجهاز ستدخل بحساب المالك.'),
           onTap: () => _guarded(context, () => _toggleBiometric(context, open)),
         ),
       if (open.guard.can(AppPermission.documentImport))
         ListTile(
-          leading: const Icon(Icons.inventory_2_outlined),
+          leading: const Icon(AppIcons.inventory2Outlined),
           title: const Text('أرشيف المستندات المصنف'),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(builder: (_) => DocumentArchiveScreen(open: open)),
@@ -223,7 +224,7 @@ List<Widget> vaultToolTiles(
       if (open.guard.can(AppPermission.userManage) ||
           open.guard.can(AppPermission.caseManage))
         ListTile(
-          leading: const Icon(Icons.category_outlined),
+          leading: const Icon(AppIcons.categoryOutlined),
           title: const Text('التصنيفات'),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -236,13 +237,13 @@ List<Widget> vaultToolTiles(
         ),
       if (open.guard.can(AppPermission.documentExport))
         ListTile(
-          leading: const Icon(Icons.outbox_outlined),
+          leading: const Icon(AppIcons.outboxOutlined),
           title: const Text('تصدير حزمة نقل'),
           onTap: () => _guarded(context, () => _export(context, open, saf)),
         ),
       if (open.guard.can(AppPermission.documentImport))
         ListTile(
-          leading: const Icon(Icons.move_to_inbox_outlined),
+          leading: const Icon(AppIcons.moveToInboxOutlined),
           title: const Text('استيراد حزمة نقل'),
           onTap: () => _guarded(context, () => _import(context, open, saf)),
         ),

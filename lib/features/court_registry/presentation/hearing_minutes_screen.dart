@@ -1,3 +1,5 @@
+import '../../../core/format/display_format.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../core/permissions/rbac.dart';
 import '../../court_cases/detail/domain/case_detail_models.dart';
@@ -86,7 +88,7 @@ class _HearingMinutesScreenState extends State<HearingMinutesScreen> {
 
   Future<void> _draft(CaseHearingDetail h) async {
     final v = await askForm(context, 'مسودة محضر', _fields,
-        initial: {'registry': widget.caseNumber, 'date': h.scheduledAt});
+        initial: {'registry': widget.caseNumber, 'date': formatWhen(h.scheduledAt)});
     if (v == null) return;
     await _run(() => widget.repository
         .saveDraftVersion(hearingId: h.hearingId, caseId: widget.caseId, input: _input(v)));
@@ -144,11 +146,11 @@ class _HearingMinutesScreenState extends State<HearingMinutesScreen> {
             return ListView(children: [
               for (final h in widget.hearings) ...[
                 ListTile(
-                  title: Text('${h.hearingType} — ${h.scheduledAt}'),
+                  title: Text('${h.hearingType} — ${formatWhen(h.scheduledAt)}'),
                   trailing: canDraft
                       ? IconButton(
                           tooltip: 'مسودة جديدة',
-                          icon: const Icon(Icons.note_add_outlined),
+                          icon: const Icon(AppIcons.noteAddOutlined),
                           onPressed: () => _draft(h))
                       : null,
                 ),

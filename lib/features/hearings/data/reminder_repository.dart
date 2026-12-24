@@ -66,10 +66,16 @@ class ReminderRepository {
     for (final r in await listAll()) {
       final at = DateTime.tryParse(r.fireAt);
       if (!r.enabled || at == null || !at.isAfter(now)) continue;
+      final flags = await _db.customSelect(
+        'SELECT sound_enabled, vibration_enabled FROM reminders WHERE reminder_id = ?',
+        variables: [Variable.withString(r.reminderId)],
+      ).getSingle();
       await _alarms.scheduleReminder(
         alarmId: _alarmIdFromUuid(r.reminderId),
         fireAtUtc: at,
         title: 'تذكير محلي',
+        sound: (flags.data['sound_enabled'] as int?) != 0,
+        vibrate: (flags.data['vibration_enabled'] as int?) != 0,
       );
     }
   }
@@ -190,7 +196,8 @@ class ReminderRepository {
 
   Future<List<ReminderRecord>> listAll() async => (await _db
           .customSelect('SELECT r.*, t.title AS task_title FROM reminders r '
-              'LEFT JOIN tasks t ON t.task_id = r.task_id ORDER BY r.fire_at ASC')
+              'LEFT JOIN tasks t ON t.task_id = r.task_id '
+              "WHERE ${_db.taskScope('t')} ORDER BY r.fire_at ASC")
           .get())
       .map((r) => ReminderRecord.fromRow(r.data))
       .toList();

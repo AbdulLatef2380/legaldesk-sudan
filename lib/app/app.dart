@@ -1,3 +1,6 @@
+import 'package:legaldesk/core/theme/theme_mode_store.dart';
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/appearance/appearance.dart';
@@ -15,42 +18,49 @@ class LegalDeskApp extends StatelessWidget {
   final List<LocalizationsDelegate<dynamic>> delegates;
 
   ThemeData _theme(AppSettingsModel? s, Brightness brightness) {
-    final hex = s?.primaryColorHex ?? '#14532D';
     final font = s?.fontFamily;
-    return ThemeData(
-      useMaterial3: true,
-      brightness: brightness,
-      colorSchemeSeed: Color(0xFF000000 | int.parse(hex.substring(1), radix: 16)),
+    final base = buildAppTheme(
+      brightness,
+      accentHex: s?.primaryColorHex ?? kGraphiteHex,
       // الخط غير المضمَّن أو غير المتوفر على الجهاز يرجع إلى خط النظام.
       fontFamily: font == 'System' ? null : font,
-      visualDensity: (s?.compactMode ?? false)
-          ? VisualDensity.compact
-          : VisualDensity.standard,
+      compact: s?.compactMode ?? false,
+    );
+    return base.copyWith(
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) => const Icon(AppIcons.back),
+        closeButtonIconBuilder: (_) => const Icon(AppIcons.close),
+        drawerButtonIconBuilder: (_) => const Icon(AppIcons.menu),
+      ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<AppSettingsModel?>(
-        valueListenable: appAppearance,
-        builder: (_, s, __) => MaterialApp.router(
-          title: 'LegalDesk Sudan',
-          locale: const Locale('ar'),
-          supportedLocales: const [Locale('ar'), Locale('en')],
-          localizationsDelegates: delegates,
-          theme: _theme(s, Brightness.light),
-          darkTheme: _theme(s, Brightness.dark),
-          themeMode: switch (s?.themePreference) {
-            AppThemePreference.light => ThemeMode.light,
-            AppThemePreference.dark => ThemeMode.dark,
-            _ => ThemeMode.system,
-          },
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: s == null ? null : TextScaler.linear(s.fontScale),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([appAppearance, appThemeChoice]),
+        builder: (_, __) {
+          final s = appAppearance.value;
+          return MaterialApp.router(
+            title: 'LegalDesk Sudan',
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar'), Locale('en')],
+            localizationsDelegates: delegates,
+            theme: _theme(s, Brightness.light),
+            darkTheme: _theme(s, Brightness.dark),
+            themeMode: appThemeChoice.value ??
+                switch (s?.themePreference) {
+                  AppThemePreference.light => ThemeMode.light,
+                  AppThemePreference.dark => ThemeMode.dark,
+                  _ => ThemeMode.system,
+                },
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: s == null ? null : TextScaler.linear(s.fontScale),
+              ),
+              child: child!,
             ),
-            child: child!,
-          ),
-          routerConfig: appRouter,
-        ),
+            routerConfig: appRouter,
+          );
+        },
       );
 }

@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import '../vault_home_screen.dart';
@@ -21,7 +22,8 @@ class _RecordsSearchScreenState extends State<RecordsSearchScreen> {
     final like = '%$q%';
     final cases = await widget.open.db.customSelect(
       'SELECT case_id, external_case_number, subject, status_code FROM court_cases '
-      'WHERE subject LIKE ? OR external_case_number LIKE ? ORDER BY updated_at DESC LIMIT 100',
+      'WHERE (subject LIKE ? OR external_case_number LIKE ?) '
+      'AND ${widget.open.db.caseScope('court_cases')} ORDER BY updated_at DESC LIMIT 100',
       variables: [Variable.withString(like), Variable.withString(like)],
     ).get();
     final out = [
@@ -36,7 +38,8 @@ class _RecordsSearchScreenState extends State<RecordsSearchScreen> {
     if (widget.includeClients) {
       final clients = await widget.open.db.customSelect(
         'SELECT client_id, full_name, phone FROM clients '
-        'WHERE full_name LIKE ? OR phone LIKE ? OR identity_ref LIKE ? LIMIT 100',
+        'WHERE (full_name LIKE ? OR phone LIKE ? OR identity_ref LIKE ?) '
+        'AND ${widget.open.db.clientScope('clients')} LIMIT 100',
         variables: List.generate(3, (_) => Variable.withString(like)),
       ).get();
       out.addAll([
@@ -74,7 +77,7 @@ class _RecordsSearchScreenState extends State<RecordsSearchScreen> {
               return ListView(children: [
                 for (final (isCase, id, title, details) in list)
                   ListTile(
-                    leading: Icon(isCase ? Icons.gavel : Icons.person_outline),
+                    leading: Icon(isCase ? AppIcons.gavel : AppIcons.personOutline),
                     title: Text(title),
                     subtitle: Text(details),
                     onTap: isCase ? () => widget.onOpenCase(id) : null,

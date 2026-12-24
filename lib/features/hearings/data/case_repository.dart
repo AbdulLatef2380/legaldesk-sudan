@@ -111,6 +111,9 @@ class CaseRepository {
     required String hearingType,
     String? notes,
   }) async {
+    if (DateTime.tryParse(scheduledAtUtc.trim()) == null) {
+      throw const ValidationError('تاريخ الجلسة غير صالح.');
+    }
     _guard.requireAny(const [
       AppPermission.caseManage,
       AppPermission.courtRegistryCreate,
@@ -258,19 +261,19 @@ class CaseRepository {
   }
 
   Future<List<HearingRecord>> listHearings() async => (await _db
-          .customSelect('SELECT * FROM hearings ORDER BY scheduled_at ASC')
+          .customSelect("SELECT * FROM hearings WHERE case_id IN (SELECT case_id FROM court_cases WHERE ${_db.caseScope('court_cases')}) ORDER BY scheduled_at ASC")
           .get())
       .map((r) => HearingRecord.fromRow(r.data))
       .toList();
 
   Future<List<TaskRecord>> listTasks() async => (await _db
-          .customSelect('SELECT * FROM tasks ORDER BY created_at DESC')
+          .customSelect("SELECT * FROM tasks WHERE ${_db.taskScope('tasks')} ORDER BY created_at DESC")
           .get())
       .map((r) => TaskRecord.fromRow(r.data))
       .toList();
 
   Future<List<CourtCaseRecord>> listCases() async => (await _db
-          .customSelect('SELECT * FROM court_cases ORDER BY created_at DESC')
+          .customSelect("SELECT * FROM court_cases WHERE ${_db.caseScope('court_cases')} ORDER BY created_at DESC")
           .get())
       .map((r) => CourtCaseRecord.fromRow(r.data))
       .toList();

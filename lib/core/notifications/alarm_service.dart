@@ -22,6 +22,8 @@ abstract class AlarmService {
     required DateTime fireAtUtc,
     required String title,
     String body = 'لديك تذكير محلي مستحق داخل التطبيق.',
+    bool sound = true,
+    bool vibrate = true,
   });
   Future<void> cancelReminder(int alarmId);
 }
@@ -47,6 +49,8 @@ class MethodChannelAlarmService implements AlarmService {
     required DateTime fireAtUtc,
     required String title,
     String body = 'لديك تذكير محلي مستحق داخل التطبيق.',
+    bool sound = true,
+    bool vibrate = true,
   }) async {
     final res = await _channel.invokeMapMethod<String, dynamic>(
       'scheduleReminder',
@@ -56,6 +60,8 @@ class MethodChannelAlarmService implements AlarmService {
         'title': title,
         // وفق NFR-10: لا يُرسل محتوى حساس أو أسماء عملاء في نص الإشعار افتراضياً.
         'body': body,
+        'sound': sound,
+        'vibrate': vibrate,
       },
     );
     return AlarmScheduleResult(

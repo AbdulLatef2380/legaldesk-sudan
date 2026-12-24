@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -61,7 +62,7 @@ class _CivilCasesScreenState extends State<CivilCasesScreen> {
         builder: (_, setModalState) => AlertDialog(
           title: const Text('قضية مدنية جديدة'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<CivilSubCategory>(
@@ -167,7 +168,7 @@ class _CivilCasesScreenState extends State<CivilCasesScreen> {
           actions: [
             IconButton(
               tooltip: 'أمثلة عملية',
-              icon: const Icon(Icons.lightbulb_outline),
+              icon: const Icon(AppIcons.lightbulbOutline),
               onPressed: _busy ? null : _showExamplesSheet,
             ),
           ],
@@ -230,7 +231,7 @@ class _CivilCasesScreenState extends State<CivilCasesScreen> {
                                   vertical: 6,
                                 ),
                                 child: ListTile(
-                                  leading: const Icon(Icons.balance),
+                                  leading: const Icon(AppIcons.balance),
                                   title: Text(item.subject),
                                   subtitle: Text(
                                     '${item.subCategory.labelAr}'
@@ -241,7 +242,7 @@ class _CivilCasesScreenState extends State<CivilCasesScreen> {
                                   isThreeLine: true,
                                   trailing: IconButton(
                                     tooltip: 'المستندات المقترحة',
-                                    icon: const Icon(Icons.checklist),
+                                    icon: const Icon(AppIcons.checklist),
                                     onPressed: () => showDialog<void>(
                                       context: context,
                                       builder: (d) => AlertDialog(
@@ -273,7 +274,7 @@ class _CivilCasesScreenState extends State<CivilCasesScreen> {
               ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: _busy ? null : () => _createDialog(),
-          icon: const Icon(Icons.add),
+          icon: const Icon(AppIcons.add),
           label: const Text('قضية مدنية'),
         ),
       );

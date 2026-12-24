@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../data/court_operations_repository.dart';
 import '../domain/court_operations_models.dart';
@@ -115,7 +116,7 @@ class _NoticesArchiveScreenState extends State<NoticesArchiveScreen> {
               return ListView(padding: const EdgeInsets.all(12), children: [
                 if (widget.canManageNotices)
                   FilledButton.icon(
-                      onPressed: _issue, icon: const Icon(Icons.add), label: const Text('إعلان جديد')),
+                      onPressed: _issue, icon: const Icon(AppIcons.add), label: const Text('إعلان جديد')),
                 if (notices.isEmpty) const ListTile(title: Text('لا توجد إعلانات.')),
                 for (final n in notices)
                   Card(
@@ -145,7 +146,7 @@ class _NoticesArchiveScreenState extends State<NoticesArchiveScreen> {
                 if (widget.canArchive && archives.isEmpty)
                   OutlinedButton.icon(
                       onPressed: _archive,
-                      icon: const Icon(Icons.archive_outlined),
+                      icon: const Icon(AppIcons.archiveOutlined),
                       label: const Text('إغلاق وأرشفة القضية')),
                 for (final a in archives)
                   Card(

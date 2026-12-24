@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -36,7 +37,7 @@ class QuadEditor extends StatelessWidget {
                 child: const SizedBox(
                   width: 44,
                   height: 44,
-                  child: Icon(Icons.circle, color: Colors.blue, size: 22),
+                  child: Icon(AppIcons.circle, color: Colors.blue, size: 22),
                 ),
               ),
             ),
@@ -68,11 +69,17 @@ class AnnotationLayer extends StatefulWidget {
     required this.tool,
     required this.annotations,
     required this.onAdd,
+    required this.onMove,
+    required this.onEdit,
+    this.images = const {},
     required this.child,
   });
   final ImageAnnotationKind? tool;
   final List<ImageAnnotation> annotations;
   final void Function(NormalizedPoint start, NormalizedPoint end) onAdd;
+  final void Function(int index, NormalizedPoint to) onMove;
+  final void Function(int index) onEdit;
+  final Map<String, ui.Image> images;
   final Widget child;
 
   @override
@@ -81,6 +88,18 @@ class AnnotationLayer extends StatefulWidget {
 
 class _AnnotationLayerState extends State<AnnotationLayer> {
   NormalizedPoint? _start, _end;
+  int _moving = -1;
+
+  /// العنصر القابل للتحريك تحت الإصبع، أو -1.
+  int _hit(NormalizedPoint p) => widget.annotations.lastIndexWhere((a) {
+        if (a.kind != widget.tool) return false;
+        final dx = a.start.x - p.x, dy = (a.start.y - p.y).abs();
+        return switch (a.kind) {
+          ImageAnnotationKind.text => dx > -0.05 && dx < 0.4 && dy < 0.05,
+          ImageAnnotationKind.stamp => dx.abs() < a.size / 2 && dy < a.size / 2,
+          _ => false,
+        };
+      });
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (_, box) {
@@ -93,21 +112,41 @@ class _AnnotationLayerState extends State<AnnotationLayer> {
               ? null
               : (d) {
                   final p = norm(d.localPosition);
-                  if (widget.tool == ImageAnnotationKind.note ||
+                  final hit = _hit(p);
+                  if (hit >= 0) {
+                    widget.onEdit(hit);
+                    return;
+                  }
+                  if (widget.tool == ImageAnnotationKind.text ||
+                      widget.tool == ImageAnnotationKind.note ||
                       widget.tool == ImageAnnotationKind.comment) {
                     widget.onAdd(p, p);
                   }
                 },
-          onPanStart: widget.tool == null ? null : (d) => _start = _end = norm(d.localPosition),
-          onPanUpdate: widget.tool == null ? null : (d) => _end = norm(d.localPosition),
+          onPanStart: widget.tool == null
+              ? null
+              : (d) {
+                  _start = _end = norm(d.localPosition);
+                  _moving = _hit(_start!);
+                },
+          onPanUpdate: widget.tool == null
+              ? null
+              : (d) {
+                  _end = norm(d.localPosition);
+                  if (_moving >= 0) widget.onMove(_moving, _end!);
+                },
           onPanEnd: widget.tool == null
               ? null
               : (_) {
-                  if (_start != null) widget.onAdd(_start!, _end!);
+                  if (_start != null && widget.tool != ImageAnnotationKind.text &&
+                      widget.tool != ImageAnnotationKind.stamp) {
+                    widget.onAdd(_start!, _end!);
+                  }
                   _start = null;
+                  _moving = -1;
                 },
           child: CustomPaint(
-            foregroundPainter: AnnotationPainter(widget.annotations),
+            foregroundPainter: AnnotationPainter(widget.annotations, widget.images),
             child: SizedBox.expand(child: widget.child),
           ),
         );
@@ -115,7 +154,8 @@ class _AnnotationLayerState extends State<AnnotationLayer> {
 }
 
 class AnnotationPainter extends CustomPainter {
-  AnnotationPainter(this.items);
+  AnnotationPainter(this.items, [this.images = const {}]);
+  final Map<String, ui.Image> images;
   final List<ImageAnnotation> items;
 
   @override
@@ -129,6 +169,28 @@ class AnnotationPainter extends CustomPainter {
       final line = Paint()
         ..color = color
         ..strokeWidth = unit * 0.5;
+      if (a.kind == ImageAnnotationKind.stamp) {
+        final img = images[a.id];
+        if (img == null) continue;
+        final w = s.width * a.size, h = w * img.height / img.width;
+        canvas.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+            Rect.fromCenter(center: from, width: w, height: h), Paint()..filterQuality = FilterQuality.high);
+        continue;
+      }
+      if (a.kind == ImageAnnotationKind.erase) {
+        canvas.drawRect(Rect.fromPoints(from, to), Paint()..color = const Color(0xFFFFFFFF));
+        continue;
+      }
+      if (a.kind == ImageAnnotationKind.text) {
+        // نقطة اللمس هي بداية السطر من اليمين.
+        final written = TextPainter(
+          text: TextSpan(text: a.text, style: TextStyle(color: color, fontSize: s.width * a.size, height: 1.5)),
+          textDirection: TextDirection.rtl,
+          textAlign: TextAlign.right,
+        )..layout(maxWidth: math.max(from.dx, s.width * 0.2));
+        written.paint(canvas, Offset(math.max(0.0, from.dx - written.width), from.dy - written.preferredLineHeight / 2));
+        continue;
+      }
       if (a.kind == ImageAnnotationKind.highlight) {
         canvas.drawRect(Rect.fromPoints(from, to), Paint()..color = color.withOpacity(0.35));
         continue;
@@ -162,13 +224,14 @@ class AnnotationPainter extends CustomPainter {
 }
 
 /// يرسم التعليقات فوق نسخة جديدة من الصورة (الأصل لا يُمس).
-Future<Uint8List> burnAnnotations(Uint8List png, List<ImageAnnotation> items) async {
+Future<Uint8List> burnAnnotations(Uint8List png, List<ImageAnnotation> items,
+    [Map<String, ui.Image> images = const {}]) async {
   final codec = await ui.instantiateImageCodec(png);
   final image = (await codec.getNextFrame()).image;
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
   canvas.drawImage(image, Offset.zero, Paint());
-  AnnotationPainter(items).paint(canvas, Size(image.width.toDouble(), image.height.toDouble()));
+  AnnotationPainter(items, images).paint(canvas, Size(image.width.toDouble(), image.height.toDouble()));
   final out = await recorder.endRecording().toImage(image.width, image.height);
   final data = await out.toByteData(format: ui.ImageByteFormat.png);
   return data!.buffer.asUint8List();

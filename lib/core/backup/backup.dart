@@ -126,12 +126,18 @@ const List<String> _v23Tables = [
   'user_pins',
 ];
 
+const List<String> _v25Tables = [
+  ..._v23Tables,
+  'matter_access',
+];
+
 final _aad = utf8.encode('legaldesk-backup-v2');
 final _legacyAad = utf8.encode('legaldesk-backup-v1');
 const String _encryptionProfile = 'AES-256-GCM+Argon2id-19MiB-2it';
 const String _appVersion = '1.0.0-users-backup-v22';
 
 List<String> _tablesForVersion(int v) {
+  if (v >= 25) return _v25Tables;
   if (v >= 23) return _v23Tables;
   if (v >= 22) return _v22Tables;
   if (v >= 21) return _v21Tables;

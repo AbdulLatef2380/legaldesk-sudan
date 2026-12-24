@@ -59,6 +59,9 @@ class PerspectiveQuad {
 
 /// نوع التعليق فوق الصورة (طبقة غير مدمّرة لا تعدّل الأصل المصور).
 enum ImageAnnotationKind {
+  text('text', 'كتابة'),
+  erase('erase', 'محو'),
+  stamp('stamp', 'تحريك التوقيع والختم'),
   note('note', 'ملاحظة'),
   arrow('arrow', 'سهم'),
   comment('comment', 'تعليق'),
@@ -83,6 +86,7 @@ class ImageAnnotation {
     required this.start,
     this.end,
     required this.text,
+    this.size = 0.03,
     this.colorHex = '#E53935',
     required this.createdBy,
     required this.createdAt,
@@ -94,6 +98,7 @@ class ImageAnnotation {
   final NormalizedPoint? end;
   final String text;
   final String colorHex;
+  final double size; // حجم الخط كنسبة من عرض الورقة
   final String createdBy;
   final String createdAt;
 
@@ -103,6 +108,7 @@ class ImageAnnotation {
         'start': start.toJson(),
         if (end != null) 'end': end!.toJson(),
         'text': text,
+        'size': size,
         'colorHex': colorHex,
         'createdBy': createdBy,
         'createdAt': createdAt,
@@ -118,6 +124,7 @@ class ImageAnnotation {
             ? null
             : NormalizedPoint.fromJson(m['end'] as Map<String, dynamic>),
         text: (m['text'] as String?) ?? '',
+        size: (m['size'] as num?)?.toDouble() ?? 0.03,
         colorHex: (m['colorHex'] as String?) ?? '#E53935',
         createdBy: (m['createdBy'] as String?) ?? 'local',
         createdAt: (m['createdAt'] as String?) ?? '',

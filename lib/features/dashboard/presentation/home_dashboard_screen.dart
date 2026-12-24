@@ -1,3 +1,6 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../data/home_dashboard_repository.dart';
 import '../domain/home_dashboard_models.dart';
@@ -33,22 +36,31 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
   String _t(String ar, String en) => _isArabic ? ar : en;
 
   @override
+  void didUpdateWidget(covariant HomeDashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialArabic != widget.initialArabic) {
+      _isArabic = widget.initialArabic;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(_t('لوحة التحكم — LegalDesk Sudan', 'Dashboard — LegalDesk Sudan')),
+        appBar: PaneAppBar(
+          title: Text(_t('مكتبي', 'My office')),
           actions: [
+            if (!ShellScope.of(context))
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(Icons.language),
+              icon: const Icon(AppIcons.language),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
             IconButton(
               tooltip: _t('تحديث', 'Refresh'),
               onPressed: _reload,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(AppIcons.refresh),
             ),
           ],
         ),
@@ -74,7 +86,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      _buildKpiSection(data, isTablet),
+                      _buildMasthead(data),
                       const SizedBox(height: 16),
                       _buildShortcutsCard(),
                       const SizedBox(height: 16),
@@ -87,14 +99,18 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                 children: [
                                   _buildListCard(
                                     _t('جلسات اليوم', "Today's Hearings"),
-                                    Icons.gavel_outlined,
+                                    AppIcons.gavelOutlined,
                                     data.todayHearings,
+                                    area: Area.urgent,
+                                    empty: _t('لا جلسات اليوم.', 'No hearings today.'),
                                   ),
                                   const SizedBox(height: 12),
                                   _buildListCard(
                                     _t('المستندات المضافة حديثاً', 'Recent Documents'),
-                                    Icons.description_outlined,
+                                    AppIcons.descriptionOutlined,
                                     data.recentDocuments,
+                                    area: Area.docs,
+                                    empty: _t('ستظهر هنا المستندات بعد استيرادها.', 'Imported documents will appear here.'),
                                   ),
                                 ],
                               ),
@@ -105,14 +121,18 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                 children: [
                                   _buildListCard(
                                     _t('المواعيد القادمة', 'Upcoming Deadlines'),
-                                    Icons.alarm_outlined,
+                                    AppIcons.alarmOutlined,
                                     data.upcomingDeadlines,
+                                    area: Area.work,
+                                    empty: _t('أضف تذكيراً ليظهر موعده هنا.', 'Add a reminder to see its date here.'),
                                   ),
                                   const SizedBox(height: 12),
                                   _buildListCard(
                                     _t('المهام المعلقة', 'Pending Tasks'),
-                                    Icons.task_alt_outlined,
+                                    AppIcons.taskAltOutlined,
                                     data.pendingTasks,
+                                    area: Area.knowledge,
+                                    empty: _t('لا مهام معلقة.', 'No pending tasks.'),
                                   ),
                                 ],
                               ),
@@ -122,33 +142,43 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                       else ...[
                         _buildListCard(
                           _t('جلسات اليوم', "Today's Hearings"),
-                          Icons.gavel_outlined,
+                          AppIcons.gavelOutlined,
                           data.todayHearings,
+                          area: Area.urgent,
+                          empty: _t('لا جلسات اليوم.', 'No hearings today.'),
                         ),
                         const SizedBox(height: 12),
                         _buildListCard(
                           _t('المواعيد القادمة', 'Upcoming Deadlines'),
-                          Icons.alarm_outlined,
+                          AppIcons.alarmOutlined,
                           data.upcomingDeadlines,
+                          area: Area.work,
+                          empty: _t('أضف تذكيراً ليظهر موعده هنا.', 'Add a reminder to see its date here.'),
                         ),
                         const SizedBox(height: 12),
                         _buildListCard(
                           _t('المستندات المضافة حديثاً', 'Recent Documents'),
-                          Icons.description_outlined,
+                          AppIcons.descriptionOutlined,
                           data.recentDocuments,
+                          area: Area.docs,
+                          empty: _t('ستظهر هنا المستندات بعد استيرادها.', 'Imported documents will appear here.'),
                         ),
                         const SizedBox(height: 12),
                         _buildListCard(
                           _t('المهام المعلقة', 'Pending Tasks'),
-                          Icons.task_alt_outlined,
+                          AppIcons.taskAltOutlined,
                           data.pendingTasks,
+                          area: Area.knowledge,
+                          empty: _t('لا مهام معلقة.', 'No pending tasks.'),
                         ),
                       ],
                       const SizedBox(height: 12),
                       _buildListCard(
                         _t('آخر العمليات', 'Recent Activity'),
-                        Icons.history,
+                        AppIcons.history,
                         data.recentActivities,
+                        area: Area.system,
+                        empty: _t('لم تُسجل عمليات بعد.', 'No activity yet.'),
                       ),
                     ],
                   ),
@@ -161,55 +191,99 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
     );
   }
 
-  Widget _buildKpiSection(HomeDashboardSnapshot data, bool isTablet) {
-    final cards = [
-      _kpiCard(_t('الملفات القانونية', 'Legal Matters'), '${data.mattersCount}', Icons.folder_outlined),
-      _kpiCard(_t('القضايا النشطة', 'Active Cases'), '${data.activeCasesCount}', Icons.balance_outlined),
-      _kpiCard(_t('جلسات اليوم', "Today's Hearings"), '${data.todayHearings.length}', Icons.event_outlined),
-      _kpiCard(_t('المهام المعلقة', 'Pending Tasks'), '${data.pendingTasks.length}', Icons.checklist_outlined),
+  static const _ink = Color(0xFF16233A);
+  static const _paper = Color(0xFFF5F6F8);
+  static const _brass = Color(0xFFC2A36B);
+
+  String _today() {
+    final d = DateTime.now();
+    const ad = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
+    const am = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    const ed = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const em = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    return _t('${ad[d.weekday - 1]}، ${d.day} ${am[d.month - 1]} ${d.year}',
+        '${ed[d.weekday - 1]}, ${d.day} ${em[d.month - 1]} ${d.year}');
+  }
+
+  /// ترويسة اليوم: التاريخ وأرقام المكتب في لوح حبري واحد.
+  Widget _buildMasthead(HomeDashboardSnapshot data) {
+    final figures = [
+      (_t('جلسات اليوم', "Today's hearings"), data.todayHearings.length),
+      (_t('المهام المعلقة', 'Pending tasks'), data.pendingTasks.length),
+      (_t('القضايا النشطة', 'Active cases'), data.activeCasesCount),
+      (_t('الملفات القانونية', 'Legal matters'), data.mattersCount),
     ];
-    return GridView.count(
-      crossAxisCount: isTablet ? 4 : 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: isTablet ? 1.8 : 1.5,
-      children: cards,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+      decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(_today(),
+              style: const TextStyle(color: _paper, fontSize: 21, fontWeight: FontWeight.w700, height: 1.4)),
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(width: 40, height: 2, color: _brass),
+          ),
+          const SizedBox(height: 16),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, f) in figures.indexed)
+                  Expanded(
+                    child: Container(
+                      padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 10, end: 6),
+                      decoration: BoxDecoration(
+                        border: i == 0
+                            ? null
+                            : BorderDirectional(start: BorderSide(color: _paper.withValues(alpha: 0.14))),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${f.$2}',
+                              style: const TextStyle(
+                                  color: _paper,
+                                  fontSize: 30,
+                                  fontWeight: FontWeight.w300,
+                                  height: 1.2,
+                                  fontFeatures: [FontFeature.tabularFigures()])),
+                          Text(f.$1,
+                              style: TextStyle(color: _paper.withValues(alpha: 0.72), fontSize: 12, height: 1.4)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _kpiCard(String label, String value, IconData icon) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon),
-              const SizedBox(height: 6),
-              Text(
-                value,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      );
+  static (IconData, Area) _shortcutStyle(QuickShortcutId id) => switch (id) {
+        QuickShortcutId.importDocument => (AppIcons.uploadFile, Area.docs),
+        QuickShortcutId.newLegalDraft => (AppIcons.editDocument, Area.docs),
+        QuickShortcutId.courtDocket => (AppIcons.gavelOutlined, Area.work),
+        QuickShortcutId.reminders => (AppIcons.alarmOutlined, Area.work),
+        QuickShortcutId.knowledgeLibrary => (AppIcons.menuBookOutlined, Area.knowledge),
+        QuickShortcutId.recycleBin => (AppIcons.deleteOutline, Area.system),
+      };
 
   Widget _buildShortcutsCard() => Card(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                _t('اختصارات سريعة', 'Quick Shortcuts'),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              Builder(
+                builder: (context) => Text(
+                  _t('ابدأ من هنا', 'Start here'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -217,9 +291,19 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                 runSpacing: 8,
                 children: [
                   for (final s in QuickShortcutId.values)
-                    ActionChip(
-                      label: Text(s.label(_isArabic)),
-                      onPressed: () => widget.onShortcutSelected?.call(s),
+                    Builder(
+                      builder: (context) => OutlinedButton.icon(
+                        onPressed: () => widget.onShortcutSelected?.call(s),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: context.palette.ink,
+                        ),
+                        icon: Icon(
+                          _shortcutStyle(s).$1,
+                          size: 20,
+                          color: context.palette.of(_shortcutStyle(s).$2),
+                        ),
+                        label: Text(s.label(_isArabic)),
+                      ),
                     ),
                 ],
               ),
@@ -231,50 +315,55 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
   Widget _buildListCard(
     String title,
     IconData icon,
-    List<DashboardItemSummary> items,
-  ) =>
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 18),
-                  const SizedBox(width: 6),
-                  Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
-                ],
-              ),
-              const Divider(),
-              if (items.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    _t('لا توجد عناصر حالياً.', 'No items currently.'),
-                    style: const TextStyle(color: Colors.grey),
-                  ),
-                )
-              else
-                for (final item in items)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(item.title),
-                    subtitle: item.subtitle == null ? null : Text(item.subtitle!),
-                    trailing: item.timestampIso == null
-                        ? null
-                        : Text(
-                            item.timestampIso!.length >= 10
-                                ? item.timestampIso!.substring(0, 10)
-                                : item.timestampIso!,
-                            style: const TextStyle(fontSize: 11, color: Colors.grey),
-                          ),
-                  ),
-            ],
+    List<DashboardItemSummary> items, {
+    required Area area,
+    required String empty,
+  }) =>
+      Builder(
+        builder: (context) => Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 20, color: context.palette.of(area)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+                    ),
+                    if (items.isNotEmpty)
+                      Text('${items.length}', style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Divider(),
+                if (items.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14, bottom: 6),
+                    child: Text(empty, style: Theme.of(context).textTheme.bodySmall),
+                  )
+                else
+                  for (final (i, item) in items.indexed) ...[
+                    if (i > 0) const Divider(),
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(item.title),
+                      subtitle: item.subtitle == null ? null : Text(item.subtitle!),
+                      trailing: item.timestampIso == null
+                          ? null
+                          : Text(
+                              item.timestampIso!.length >= 10
+                                  ? item.timestampIso!.substring(0, 10)
+                                  : item.timestampIso!,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                    ),
+                  ],
+              ],
+            ),
           ),
         ),
       );

@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -48,7 +52,7 @@ class _AdministrativeCasesScreenState extends State<AdministrativeCasesScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('إضافة قضية إدارية / حكومية'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<AdministrativeSubCategory>(
@@ -131,7 +135,7 @@ class _AdministrativeCasesScreenState extends State<AdministrativeCasesScreen> {
       appBar: AppBar(title: const Text('القضايا الإدارية والحكومية')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateDialog,
-        icon: const Icon(Icons.add),
+        icon: const Icon(AppIcons.add),
         label: const Text('قضية إدارية'),
       ),
       body: Column(
@@ -188,9 +192,7 @@ class _AdministrativeCasesScreenState extends State<AdministrativeCasesScreen> {
                 final items =
                     snap.data ?? const <AdministrativeCaseRecordView>[];
                 if (items.isEmpty) {
-                  return const Center(
-                    child: Text('لا توجد قضايا إدارية مطابقة بعد.'),
-                  );
+                  return const EmptyState(art: Art.caseFile, area: Area.work, title: 'لا توجد قضايا إدارية مطابقة بعد.');
                 }
                 return ListView.builder(
                   itemCount: items.length,
@@ -211,7 +213,7 @@ class _AdministrativeCasesScreenState extends State<AdministrativeCasesScreen> {
                         vertical: 4,
                       ),
                       child: ListTile(
-                        leading: const Icon(Icons.account_balance_outlined),
+                        leading: const Icon(AppIcons.accountBalanceOutlined),
                         title: Text(r.subject),
                         subtitle: Text(details),
                       ),

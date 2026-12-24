@@ -17,14 +17,28 @@ class CsvExportScreen extends StatelessWidget {
             title: const Text('ملخص التقارير'),
             onTap: () => guarded(context, () async {
               final repo = ReportsRepository(open.db, vaultId: open.meta.id);
-              await saveCsv('summary.csv', await repo.exportSummaryCsv());
+              await saveCsv(open.guard, 'summary.csv', await repo.exportSummaryCsv());
+            }),
+          ),
+          ListTile(
+            title: const Text('الدعاوى حسب الحالة'),
+            onTap: () => guarded(context, () async {
+              final repo = ReportsRepository(open.db, vaultId: open.meta.id);
+              await saveCsv(open.guard, 'cases-by-status.csv', await repo.exportCasesByStatusCsv());
+            }),
+          ),
+          ListTile(
+            title: const Text('الملفات حسب العميل'),
+            onTap: () => guarded(context, () async {
+              final repo = ReportsRepository(open.db, vaultId: open.meta.id);
+              await saveCsv(open.guard, 'matters-by-client.csv', await repo.exportMattersByClientCsv());
             }),
           ),
           ListTile(
             title: const Text('فهرس الأرشيف'),
             onTap: () => guarded(context, () async {
               final repo = DocumentArchiveRepository(open.db, open.guard);
-              await saveCsv('archive-index.csv', await repo.exportArchiveIndexCsv());
+              await saveCsv(open.guard, 'archive-index.csv', await repo.exportArchiveIndexCsv());
             }),
           ),
         ]),

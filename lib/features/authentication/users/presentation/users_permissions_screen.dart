@@ -1,3 +1,5 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -65,7 +67,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(_t('إضافة مستخدم محلي', 'Add Local User')),
-          content: Column(
+          content: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
@@ -153,7 +155,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
           actions: [
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(Icons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 18),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
           ],
@@ -161,7 +163,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
         floatingActionButton: _canManage
             ? FloatingActionButton.extended(
                 onPressed: _addUserDialog,
-                icon: const Icon(Icons.person_add_outlined),
+                icon: const Icon(AppIcons.personAddOutlined),
                 label: Text(_t('مستخدم جديد', 'New User')),
               )
             : null,
@@ -171,7 +173,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
                 ? Center(
                     child: Text(
                       _t('لا يوجد مستخدمون مسجلون بعد.', 'No local users recorded yet.'),
-                      style: const TextStyle(color: Colors.grey),
+                      style: const TextStyle(color: kHintGrey),
                     ),
                   )
                 : ListView.builder(
@@ -182,7 +184,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
                       return Card(
                         child: ExpansionTile(
                           leading: Icon(
-                            u.isActive ? Icons.person_outline : Icons.person_off_outlined,
+                            u.isActive ? AppIcons.personOutline : AppIcons.personOffOutlined,
                           ),
                           title: Text(u.displayName),
                           subtitle: Text(
@@ -227,7 +229,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
                                   if (_canManage)
                                     TextButton.icon(
                                       onPressed: () => _resetPinDialog(u),
-                                      icon: const Icon(Icons.password, size: 18),
+                                      icon: const Icon(AppIcons.password, size: 18),
                                       label: Text(_t('تعيين الرمز', 'Set PIN')),
                                     ),
                                   const SizedBox(height: 12),

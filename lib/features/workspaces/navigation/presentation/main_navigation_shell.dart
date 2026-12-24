@@ -1,7 +1,13 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/permissions/rbac.dart';
 import '../../../../core/storage/vault.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/area_icon.dart';
+import '../../../../core/widgets/pane_app_bar.dart';
+import '../../../../core/widgets/theme_toggle.dart';
 import '../domain/navigation_models.dart';
+import 'destination_style.dart';
 
 /// هيكل التنقل الرئيسي المتجاوب (هاتف: Drawer / تابلت: Rail / شاشة عريضة: Sidebar)
 /// مع قائمة رئيسية تتغير ديناميكياً حسب الدور والصلاحيات ونوع الخزينة.
@@ -99,27 +105,22 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     setState(() => _selected = target);
   }
 
-  IconData _iconFor(NavDestinationId id) => switch (id) {
-        NavDestinationId.dashboard => Icons.dashboard_outlined,
-        NavDestinationId.clients => Icons.people_outline,
-        NavDestinationId.matters => Icons.folder_copy_outlined,
-        NavDestinationId.cases => Icons.gavel_outlined,
-        NavDestinationId.hearings => Icons.event_note_outlined,
-        NavDestinationId.documents => Icons.description_outlined,
-        NavDestinationId.reminders => Icons.alarm_outlined,
-        NavDestinationId.editor => Icons.edit_document,
-        NavDestinationId.ocr => Icons.document_scanner_outlined,
-        NavDestinationId.legalLibrary => Icons.menu_book_outlined,
-        NavDestinationId.archive => Icons.archive_outlined,
-        NavDestinationId.trash => Icons.delete_outline,
-        NavDestinationId.settings => Icons.settings_outlined,
-      };
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  /// أهم أربع وجهات للشريط السفلي في الهاتف، مما يسمح به دور المستخدم.
+  List<NavDestinationId> get _primary => const [
+        NavDestinationId.dashboard,
+        NavDestinationId.cases,
+        NavDestinationId.hearings,
+        NavDestinationId.documents,
+        NavDestinationId.legalLibrary,
+        NavDestinationId.reminders,
+      ].where((id) => _items.any((e) => e.id == id)).take(4).toList();
 
   @override
   Widget build(BuildContext context) {
     final selectedIndex = _items.indexWhere((e) => e.id == _selected);
     final safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
-    final activeTitle = _selected.label(_isArabic);
 
     return Directionality(
       textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
@@ -128,11 +129,24 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           final isWide = constraints.maxWidth >= 960;
           final isMedium = constraints.maxWidth >= 600 && !isWide;
 
-          final content = widget.destinationBuilder(
-            context,
-            _selected,
-            _isArabic,
-            _navigateTo,
+          final content = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // يُخفى الشرح عندما تكون الشاشة قصيرة (الوضع الأفقي).
+              if (constraints.maxHeight >= 520) _buildIntro(),
+              Expanded(
+                child: ShellScope(
+                  child: Builder(
+                    builder: (context) => widget.destinationBuilder(
+                      context,
+                      _selected,
+                      _isArabic,
+                      _navigateTo,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           );
 
           if (isWide) {
@@ -140,9 +154,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               body: Row(
                 children: [
                   SizedBox(
-                    width: 270,
+                    width: 264,
                     child: Material(
-                      elevation: 1,
+                      color: context.palette.surface,
                       child: SafeArea(
                         child: _buildSidebarContent(closeDrawerOnTap: false),
                       ),
@@ -151,7 +165,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   const VerticalDivider(width: 1),
                   Expanded(
                     child: Scaffold(
-                      appBar: _buildAppBar(activeTitle, showMenuButton: false),
+                      appBar: _buildAppBar(narrow: false, showMenuButton: false),
                       body: content,
                     ),
                   ),
@@ -162,20 +176,34 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
           if (isMedium) {
             return Scaffold(
-              appBar: _buildAppBar(activeTitle, showMenuButton: false),
+              appBar: _buildAppBar(narrow: false, showMenuButton: false),
               body: Row(
                 children: [
-                  NavigationRail(
-                    selectedIndex: safeIndex,
-                    onDestinationSelected: (idx) => _navigateTo(_items[idx].id),
-                    labelType: NavigationRailLabelType.selected,
-                    destinations: [
-                      for (final item in _items)
-                        NavigationRailDestination(
-                          icon: Icon(_iconFor(item.id)),
-                          label: Text(item.label(_isArabic)),
+                  // ثلاثة عشر عنصراً لا تتسع لكل ارتفاع؛ الشريط قابل للتمرير.
+                  LayoutBuilder(
+                    builder: (context, box) => SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: box.maxHeight),
+                        child: IntrinsicHeight(
+                          child: NavigationRail(
+                            selectedIndex: safeIndex,
+                            onDestinationSelected: (idx) => _navigateTo(_items[idx].id),
+                            labelType: NavigationRailLabelType.all,
+                            destinations: [
+                              for (final item in _items)
+                                NavigationRailDestination(
+                                  icon: Icon(item.id.icon),
+                                  selectedIcon: Icon(
+                                    item.id.icon,
+                                    color: context.palette.of(item.id.area),
+                                  ),
+                                  label: Text(item.label(_isArabic)),
+                                ),
+                            ],
+                          ),
                         ),
-                    ],
+                      ),
+                    ),
                   ),
                   const VerticalDivider(width: 1),
                   Expanded(child: content),
@@ -184,123 +212,178 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             );
           }
 
+          final primary = _primary;
+          final barIndex = primary.indexOf(_selected);
           return Scaffold(
-            appBar: _buildAppBar(activeTitle, showMenuButton: true),
+            key: _scaffoldKey,
+            appBar: _buildAppBar(narrow: true, showMenuButton: true),
             drawer: Drawer(
               child: SafeArea(
                 child: _buildSidebarContent(closeDrawerOnTap: true),
               ),
             ),
             body: content,
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: barIndex >= 0 ? barIndex : primary.length,
+              onDestinationSelected: (i) => i < primary.length
+                  ? _navigateTo(primary[i])
+                  : _scaffoldKey.currentState?.openDrawer(),
+              destinations: [
+                for (final id in primary)
+                  NavigationDestination(
+                    icon: Icon(id.icon),
+                    selectedIcon: Icon(id.icon, color: context.palette.of(id.area)),
+                    label: id.label(_isArabic),
+                  ),
+                NavigationDestination(
+                  icon: const Icon(AppIcons.menu),
+                  label: _isArabic ? 'المزيد' : 'More',
+                ),
+              ],
+            ),
           );
         },
       ),
     );
   }
 
-  PreferredSizeWidget _buildAppBar(
-    String title, {
-    required bool showMenuButton,
-  }) =>
-      AppBar(
-        automaticallyImplyLeading: showMenuButton,
-        title: Text(title),
-        actions: [
-          ...widget.appBarActions,
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Chip(
-              label: Text(
-                widget.guard.role.labelAr,
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: () => setState(() => _isArabic = !_isArabic),
-            icon: const Icon(Icons.language, size: 18),
-            label: Text(_isArabic ? 'EN' : 'عربي'),
-          ),
-          if (widget.onLockVault != null)
-            IconButton(
-              tooltip: _isArabic ? 'قفل الخزينة' : 'Lock Vault',
-              onPressed: widget.onLockVault,
-              icon: const Icon(Icons.lock_outline),
-            ),
-        ],
-      );
-
-  Widget _buildSidebarContent({required bool closeDrawerOnTap}) {
-    final groups = NavGroup.values;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
+  Widget _buildIntro() => Builder(
+        builder: (context) => Container(
+          color: context.palette.surface,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              const Icon(Icons.balance, size: 28),
-              const SizedBox(width: 10),
+              AreaIcon(_selected.icon, area: _selected.area, size: 36),
+              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.vaultName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                    Text(
-                      '${widget.vaultType.labelAr} • ${widget.guard.role.labelAr}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ],
+                child: Text(
+                  _selected.description(_isArabic),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             ],
           ),
         ),
-        const Divider(height: 1),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              for (final group in groups) ...[
-                if (_items.any((e) => e.group == group)) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text(
-                      group.label(_isArabic),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey,
-                      ),
+      );
+
+  Widget _languageButton() => TextButton.icon(
+        onPressed: () => setState(() => _isArabic = !_isArabic),
+        icon: const Icon(AppIcons.language, size: 18),
+        label: Text(_isArabic ? 'EN' : 'عربي'),
+      );
+
+  PreferredSizeWidget _buildAppBar({
+    required bool narrow,
+    required bool showMenuButton,
+  }) =>
+      AppBar(
+        automaticallyImplyLeading: showMenuButton,
+        titleSpacing: showMenuButton ? 0 : null,
+        title: Text(_selected.label(_isArabic)),
+        actions: [
+          ...widget.appBarActions,
+          // في الهاتف تنتقل اللغة والدور إلى القائمة الجانبية.
+          if (!narrow) _languageButton(),
+          ThemeToggleButton(isArabic: _isArabic),
+          if (widget.onLockVault != null)
+            IconButton(
+              tooltip: _isArabic ? 'قفل الخزينة' : 'Lock Vault',
+              onPressed: widget.onLockVault,
+              icon: const Icon(AppIcons.lockOutline),
+            ),
+        ],
+      );
+
+  Widget _buildSidebarContent({required bool closeDrawerOnTap}) {
+    return Builder(
+      builder: (context) {
+        final p = context.palette;
+        final theme = Theme.of(context);
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const AreaIcon(AppIcons.balance, area: Area.overview, size: 44),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.vaultName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        Text(
+                          '${widget.vaultType.labelAr}، ${widget.guard.role.labelAr}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
                     ),
                   ),
-                  for (final item in _items.where((e) => e.group == group))
-                    ListTile(
-                      leading: Icon(_iconFor(item.id)),
-                      title: Text(item.label(_isArabic)),
-                      selected: item.id == _selected,
-                      onTap: () {
-                        _navigateTo(item.id);
-                        if (closeDrawerOnTap && Navigator.canPop(context)) {
-                          Navigator.pop(context);
-                        }
-                      },
-                    ),
                 ],
-              ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                children: [
+                  for (final group in NavGroup.values)
+                    if (_items.any((e) => e.group == group)) ...[
+                      Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 12, 4),
+                        child: Text(group.label(_isArabic), style: theme.textTheme.bodySmall),
+                      ),
+                      for (final item in _items.where((e) => e.group == group))
+                        ListTile(
+                          dense: true,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          selectedTileColor: p.tint(item.id.area),
+                          selectedColor: p.ink,
+                          leading: Icon(item.id.icon, color: p.of(item.id.area)),
+                          title: Text(
+                            item.label(_isArabic),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: item.id == _selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                          selected: item.id == _selected,
+                          onTap: () {
+                            _navigateTo(item.id);
+                            if (closeDrawerOnTap) {
+                              _scaffoldKey.currentState?.closeDrawer();
+                            }
+                          },
+                        ),
+                    ],
+                ],
+              ),
+            ),
+            if (closeDrawerOnTap) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _languageButton(),
+                ),
+              ),
             ],
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

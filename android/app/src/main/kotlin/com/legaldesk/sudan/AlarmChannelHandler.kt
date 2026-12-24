@@ -77,7 +77,10 @@ class AlarmChannelHandler(
                     return
                 }
 
-                val pendingIntent = buildPendingIntent(alarmId, title, body, create = true)
+                val sound = call.argument<Boolean>("sound") ?: true
+                val vibrate = call.argument<Boolean>("vibrate") ?: true
+                val pendingIntent =
+                    buildPendingIntent(alarmId, title, body, create = true, sound, vibrate)
                     ?: run {
                         result.error("PENDING_INTENT_ERROR", "failed to create PendingIntent", null)
                         return
@@ -147,12 +150,16 @@ class AlarmChannelHandler(
         title: String,
         body: String,
         create: Boolean,
+        sound: Boolean = true,
+        vibrate: Boolean = true,
     ): PendingIntent? {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = ACTION_TRIGGER_ALARM
             putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmReceiver.EXTRA_TITLE, title)
             putExtra(AlarmReceiver.EXTRA_BODY, body)
+            putExtra(AlarmReceiver.EXTRA_SOUND, sound)
+            putExtra(AlarmReceiver.EXTRA_VIBRATE, vibrate)
         }
         val flags = if (create) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

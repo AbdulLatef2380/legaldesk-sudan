@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../templates/data/template_repository.dart';
@@ -97,7 +101,7 @@ class _LegalDraftsEditorScreenState extends State<LegalDraftsEditorScreen> {
           children: [
             SingleChildScrollView(
               padding: const EdgeInsets.all(12),
-              child: Column(
+              child: Column(spacing: 12, 
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
@@ -163,7 +167,7 @@ class _LegalDraftsEditorScreenState extends State<LegalDraftsEditorScreen> {
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: _saveDraft,
-                    icon: const Icon(Icons.save_outlined),
+                    icon: const Icon(AppIcons.saveOutlined),
                     label: const Text('حفظ كمسودة أولية'),
                   ),
                 ],
@@ -174,7 +178,7 @@ class _LegalDraftsEditorScreenState extends State<LegalDraftsEditorScreen> {
               builder: (_, snap) {
                 final list = snap.data ?? const <TemplateRecord>[];
                 if (list.isEmpty) {
-                  return const Center(child: Text('لا توجد مسودات محفوظة بعد.'));
+                  return const EmptyState(art: Art.document, area: Area.docs, title: 'لا توجد مسودات محفوظة بعد.');
                 }
                 return ListView.builder(
                   itemCount: list.length,
@@ -186,7 +190,7 @@ class _LegalDraftsEditorScreenState extends State<LegalDraftsEditorScreen> {
                         vertical: 4,
                       ),
                       child: ListTile(
-                        leading: const Icon(Icons.description_outlined),
+                        leading: const Icon(AppIcons.descriptionOutlined),
                         title: Text(t.title),
                         subtitle: Text(
                           'التصنيف: ${t.category} | الحالة: ${t.reviewStatus}\n${t.disclaimer}',

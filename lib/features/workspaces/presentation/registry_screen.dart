@@ -1,3 +1,9 @@
+import 'package:legaldesk/core/widgets/theme_toggle.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/area_icon.dart';
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import '../../../core/backup/backup_scope.dart';
 import '../../../core/platform/biometric_service.dart';
 import '../../settings/domain/settings_models.dart';
@@ -40,6 +46,24 @@ Future<VaultSession> _throttledUnlock(
     rethrow;
   }
 }
+
+IconData _vaultIcon(VaultType t) => switch (t) {
+      VaultType.lawOffice => AppIcons.balance,
+      VaultType.courtRegistry => AppIcons.accountBalance,
+      VaultType.personalArchive => AppIcons.folderOutlined,
+    };
+
+Area _vaultArea(VaultType t) => switch (t) {
+      VaultType.lawOffice => Area.work,
+      VaultType.courtRegistry => Area.knowledge,
+      VaultType.personalArchive => Area.docs,
+    };
+
+String _vaultHint(VaultType t) => switch (t) {
+      VaultType.lawOffice => 'العملاء والقضايا والجلسات والأتعاب.',
+      VaultType.courtRegistry => 'بيئة تجريبية لقيد الدعاوى، ليست نظاماً رسمياً.',
+      VaultType.personalArchive => 'مستنداتك وتذكيراتك الخاصة.',
+    };
 
 class RegistryScreen extends ConsumerWidget {
   const RegistryScreen({super.key});
@@ -95,9 +119,11 @@ class RegistryScreen extends ConsumerWidget {
           title: const Text('اختر نوع الخزينة'),
           children: [
             for (final t in VaultType.values)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(d, t),
-                child: Text(t.labelAr),
+              ListTile(
+                leading: AreaIcon(_vaultIcon(t), area: _vaultArea(t)),
+                title: Text(t.labelAr),
+                subtitle: Text(_vaultHint(t)),
+                onTap: () => Navigator.pop(d, t),
               ),
           ],
         ),
@@ -186,20 +212,21 @@ class RegistryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('الخزائن المحلية'),
         actions: [
+          const ThemeToggleButton(),
           IconButton(
             tooltip: 'القانونية والمساعدة',
-            icon: const Icon(Icons.gavel_outlined),
+            icon: const Icon(AppIcons.gavelOutlined),
             onPressed: () => openPage(context, const LegalHubScreen()),
           ),
           IconButton(
             tooltip: 'التراخيص',
-            icon: const Icon(Icons.info_outline),
+            icon: const Icon(AppIcons.infoOutline),
             onPressed: () => showLicensePage(
                 context: context, applicationName: 'LegalDesk Sudan'),
           ),
           IconButton(
             tooltip: 'استعادة نسخة',
-            icon: const Icon(Icons.restore),
+            icon: const Icon(AppIcons.restore),
             onPressed: () => _restore(context, ref),
           ),
         ],
@@ -209,17 +236,35 @@ class RegistryScreen extends ConsumerWidget {
         error: (_, __) => const Center(child: Text('تعذر قراءة الخزائن')),
         data: (items) {
           if (items.isEmpty) {
-            return const Center(
-              child: Text('لا توجد خزائن بعد. أنشئ خزينة محلية للبدء.'),
+            return const EmptyState(
+              art: Art.vault,
+              area: Area.overview,
+              title: 'لا توجد خزائن بعد. أنشئ خزينة محلية للبدء.',
+              hint: 'الخزينة مساحة مشفرة على هذا الجهاز، لها كلمة مرور خاصة بها.',
             );
           }
-          return ListView(
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 96),
             children: [
+              Text('اختر خزينة لفتحها', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 4),
+              Text(
+                'بيانات كل خزينة مشفرة ومعزولة على هذا الجهاز.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
               for (final meta in items)
-                ListTile(
-                  leading: const Icon(Icons.lock_outline),
+                SpineCard(
+                  area: _vaultArea(meta.type),
+                  child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  leading: AreaIcon(_vaultIcon(meta.type), area: _vaultArea(meta.type)),
                   title: Text(meta.name),
                   subtitle: Text(meta.type.labelAr),
+                  trailing: const Icon(AppIcons.lockOutline),
                   onTap: () async {
                     final pass = await askDialog(
                       context,
@@ -307,12 +352,15 @@ class RegistryScreen extends ConsumerWidget {
                     });
                   },
                 ),
+                ),
             ],
+          ),
+            ),
           );
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.add),
+        icon: const Icon(AppIcons.add),
         label: const Text('خزينة جديدة'),
         onPressed: () async {
           final type = await _pickVaultType(context);

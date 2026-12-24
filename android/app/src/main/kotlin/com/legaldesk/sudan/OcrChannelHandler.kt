@@ -69,18 +69,18 @@ class OcrChannelHandler(
             return
         }
         val outDir = File(context.filesDir, "tessdata").apply { mkdirs() }
-        val modelFile = File(outDir, "$language.traineddata")
-        if (!modelFile.exists()) {
+        // "ara+eng" يحتاج ملف نموذج مستقلاً لكل لغة
+        for (code in language.split('+')) {
+            val modelFile = File(outDir, "$code.traineddata")
+            if (modelFile.exists()) continue
+            val asset = "assets/tessdata/$code.traineddata"
             try {
-                context.assets.open("flutter_assets/$assetPath").use { input ->
+                context.assets.open("flutter_assets/$asset").use { input ->
                     modelFile.outputStream().use { output -> input.copyTo(output) }
                 }
             } catch (e: Exception) {
-                result.error(
-                    "TRAINEDDATA_MISSING",
-                    "ملف النموذج غير موجود محلياً: $assetPath",
-                    e.message,
-                )
+                modelFile.delete()
+                result.error("TRAINEDDATA_MISSING", "ملف النموذج غير موجود محلياً: $asset", e.message)
                 return
             }
         }

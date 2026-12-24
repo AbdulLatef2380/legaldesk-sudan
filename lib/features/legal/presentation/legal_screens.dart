@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/export/pdf_unicode_writer.dart';
@@ -26,18 +27,18 @@ class LegalHubScreen extends StatelessWidget {
         body: ListView(children: [
           for (final doc in kLegalDocuments)
             ListTile(
-              leading: const Icon(Icons.article_outlined),
+              leading: const Icon(AppIcons.articleOutlined),
               title: Text(doc.title),
               subtitle: Text('الإصدار ${doc.version}'),
               onTap: () => openPage(context, LegalDocumentScreen(doc)),
             ),
           ListTile(
-            leading: const Icon(Icons.public),
+            leading: const Icon(AppIcons.public),
             title: const Text('المصادر القانونية الرسمية'),
             onTap: () => openPage(context, const SourcesScreen()),
           ),
           ListTile(
-            leading: const Icon(Icons.report_problem_outlined),
+            leading: const Icon(AppIcons.reportProblemOutlined),
             title: const Text('المساعدة والإبلاغ'),
             onTap: () => openPage(context, const ReportScreen()),
           ),
@@ -71,12 +72,12 @@ class LegalDocumentScreen extends StatelessWidget {
         appBar: AppBar(title: Text(document.title), actions: [
           IconButton(
             tooltip: 'طباعة',
-            icon: const Icon(Icons.print_outlined),
+            icon: const Icon(AppIcons.printOutlined),
             onPressed: () => _print(context),
           ),
           IconButton(
             tooltip: 'مشاركة',
-            icon: const Icon(Icons.share_outlined),
+            icon: const Icon(AppIcons.shareOutlined),
             onPressed: () async {
               final ok = await const ExternalActions().shareText(document.toPlainText());
               if (!ok && context.mounted) showNote(context, 'تعذرت المشاركة.');
@@ -118,7 +119,7 @@ class SourcesScreen extends StatelessWidget {
                 subtitle: Text('${s.body}\n${s.note}\n${s.url}\nآخر تحقق من الرابط: ${s.verified}'),
                 trailing: IconButton(
                   tooltip: 'نسخ الرابط',
-                  icon: const Icon(Icons.copy),
+                  icon: const Icon(AppIcons.copy),
                   onPressed: () => _copy(context, s.url, 'نُسخ الرابط.'),
                 ),
                 onTap: () async {

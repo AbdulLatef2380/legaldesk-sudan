@@ -1,3 +1,6 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../core/permissions/rbac.dart';
 import '../../../core/security/app_error.dart';
@@ -32,6 +35,14 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
 
   bool get _canPermanentDelete => widget.guard.can(AppPermission.permanentDelete);
   String _t(String ar, String en) => _isArabic ? ar : en;
+
+  @override
+  void didUpdateWidget(covariant RecycleBinScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialArabic != widget.initialArabic) {
+      _isArabic = widget.initialArabic;
+    }
+  }
 
   @override
   void initState() {
@@ -140,17 +151,18 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
     return Directionality(
       textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: PaneAppBar(
           title: Text(_t('سلة المحذوفات', 'Recycle Bin')),
           actions: [
+            if (!ShellScope.of(context))
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(Icons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 18),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
             IconButton(
               onPressed: _load,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(AppIcons.refresh),
             ),
           ],
         ),
@@ -163,7 +175,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                       padding: const EdgeInsets.all(12),
                       child: Card(
                         child: ListTile(
-                          leading: const Icon(Icons.policy_outlined),
+                          leading: const Icon(AppIcons.policyOutlined),
                           title: Text(
                             _t(
                               'سياسة الاحتفاظ: ${_policy!.retentionDays} يوماً',
@@ -184,7 +196,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                         ? Center(
                             child: Text(
                               _t('سلة المحذوفات فارغة.', 'Recycle bin is empty.'),
-                              style: const TextStyle(color: Colors.grey),
+                              style: const TextStyle(color: kHintGrey),
                             ),
                           )
                         : ListView.builder(
@@ -194,7 +206,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                               final item = _items[i];
                               return Card(
                                 child: ListTile(
-                                  leading: const Icon(Icons.delete_outline),
+                                  leading: const Icon(AppIcons.deleteOutline),
                                   title: Text('${item.entityType}: ${item.entityId}'),
                                   subtitle: Text(
                                     '${_t("حُذف بواسطة:", "Deleted by:")} ${item.deletedBy}'
@@ -205,12 +217,12 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                     children: [
                                       IconButton(
                                         tooltip: _t('استعادة', 'Restore'),
-                                        icon: const Icon(Icons.restore_from_trash_outlined),
+                                        icon: const Icon(AppIcons.restoreFromTrashOutlined),
                                         onPressed: () => _restore(item.trashId),
                                       ),
                                       IconButton(
                                         tooltip: _t('حذف نهائي', 'Permanent Delete'),
-                                        icon: const Icon(Icons.delete_forever_outlined),
+                                        icon: const Icon(AppIcons.deleteForeverOutlined),
                                         onPressed: _canPermanentDelete
                                             ? () => _permanentDeleteDialog(item)
                                             : null,

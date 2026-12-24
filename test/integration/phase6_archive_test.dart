@@ -114,7 +114,7 @@ void main() {
 
     // 5) النسخة الاحتياطية v6 تشمل جداول المرحلة 6.
     final backup = await createBackup(session, db, 'backup-pass-p6');
-    expect(backup.manifest.schemaVersion, 6);
+    expect(backup.manifest.schemaVersion, VaultDb.currentSchemaVersion);
     expect(backup.manifest.recordCounts['folders'], 2);
     expect(backup.manifest.recordCounts['custom_field_definitions'], 1);
 

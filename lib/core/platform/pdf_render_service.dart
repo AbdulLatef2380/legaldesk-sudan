@@ -7,6 +7,7 @@ class PdfRenderService {
   Future<int> pageCount(Uint8List bytes) async =>
       (await _channel.invokeMethod<int>('pageCount', {'bytes': bytes})) ?? 0;
 
-  Future<Uint8List> renderPage(Uint8List bytes, int page) async =>
-      (await _channel.invokeMethod<Uint8List>('renderPage', {'bytes': bytes, 'page': page}))!;
+  Future<Uint8List> renderPage(Uint8List bytes, int page, {bool jpeg = false}) async =>
+      (await _channel.invokeMethod<Uint8List>(
+          'renderPage', {'bytes': bytes, 'page': page, 'jpeg': jpeg}))!;
 }

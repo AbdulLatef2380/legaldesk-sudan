@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../core/storage/saf_service.dart';
 import '../../court_registry/presentation/dialogs.dart';
@@ -87,7 +88,7 @@ class _LibraryFilesTabState extends State<LibraryFilesTab> {
           actions: [
             IconButton(
               tooltip: 'ملاحظات الدراسة',
-              icon: const Icon(Icons.sticky_note_2_outlined),
+              icon: const Icon(AppIcons.stickyNote2Outlined),
               onPressed: () => _notes(f.id),
             ),
           ],
@@ -125,14 +126,14 @@ class _LibraryFilesTabState extends State<LibraryFilesTab> {
         future: _files,
         builder: (_, snap) => ListView(padding: const EdgeInsets.all(12), children: [
           FilledButton.icon(
-              onPressed: _add, icon: const Icon(Icons.upload_file), label: const Text('إضافة ملف')),
+              onPressed: _add, icon: const Icon(AppIcons.uploadFile), label: const Text('إضافة ملف')),
           if (snap.hasError) const ListTile(title: Text('تعذر التحميل.')),
           if (snap.data?.isEmpty ?? false)
             const ListTile(title: Text('لا توجد ملفات. أضف ملف PDF أو صورة أو نصاً من جهازك.')),
           for (final f in snap.data ?? const <LibraryFile>[])
             Card(
               child: ListTile(
-                leading: const Icon(Icons.picture_as_pdf_outlined),
+                leading: const Icon(AppIcons.pictureAsPdfOutlined),
                 title: Text(f.title),
                 subtitle: Text(
                   '${f.category}\n'

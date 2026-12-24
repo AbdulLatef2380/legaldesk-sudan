@@ -12,8 +12,8 @@ void main() {
   });
 
   test('كتالوج القاموس القانوني التمهيدي يحوي 8 مصطلحات مرتبطة بمرجعيتها', () {
-    expect(LegalGlossaryCatalog.catalog.length, 8);
-    for (final term in LegalGlossaryCatalog.catalog) {
+    expect(CoreGlossaryTerm.catalog.length, 8);
+    for (final term in CoreGlossaryTerm.catalog) {
       expect(term.term, isNotEmpty);
       expect(term.definitionAr, isNotEmpty);
       expect(term.definitionAr, isNotEmpty);

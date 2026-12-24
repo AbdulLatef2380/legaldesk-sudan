@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io' show zlib;
+import 'dart:math' as math;
 import 'dart:typed_data';
 import '../domain/image_annotation_models.dart';
 
@@ -165,6 +167,35 @@ class ImageDerivativeEditor {
     return RawRgbaImage(width: src.width, height: src.height, pixels: out);
   }
 
+  /// عتبة متكيفة: تقارن كل بكسل بمتوسط محيطه، فتحتمل الظلال.
+  static RawRgbaImage adaptiveBlackAndWhite(RawRgbaImage src) {
+    final gray = toGrayscale(src);
+    final w = src.width, h = src.height, s = w + 1;
+    final sum = List<int>.filled(s * (h + 1), 0);
+    for (var y = 0; y < h; y++) {
+      var row = 0;
+      for (var x = 0; x < w; x++) {
+        row += gray.pixels[(y * w + x) * 4];
+        sum[(y + 1) * s + x + 1] = sum[y * s + x + 1] + row;
+      }
+    }
+    final r = (w > h ? w : h) ~/ 32 + 1;
+    final out = Uint8List.fromList(gray.pixels);
+    for (var y = 0; y < h; y++) {
+      final y0 = y - r < 0 ? 0 : y - r, y1 = y + r >= h ? h : y + r + 1;
+      for (var x = 0; x < w; x++) {
+        final x0 = x - r < 0 ? 0 : x - r, x1 = x + r >= w ? w : x + r + 1;
+        final total =
+            sum[y1 * s + x1] - sum[y0 * s + x1] - sum[y1 * s + x0] + sum[y0 * s + x0];
+        final i = (y * w + x) * 4;
+        final area = (x1 - x0) * (y1 - y0);
+        final v = out[i] * area < total * 0.85 || out[i] < 40 ? 0 : 255;
+        out[i] = out[i + 1] = out[i + 2] = v;
+      }
+    }
+    return RawRgbaImage(width: w, height: h, pixels: out);
+  }
+
   /// 8) تحسين وضوح الكتابة عبر نواة حدة 3×3 (Sharpen Kernel).
   static RawRgbaImage enhanceTextClarity(RawRgbaImage src) {
     final out = Uint8List.fromList(src.pixels);
@@ -224,8 +255,82 @@ class ImageDerivativeEditor {
       case ImageFilterPreset.shadows:
         return adjustBrightness(adjustContrast(src, 1.18), 24);
       case ImageFilterPreset.blackAndWhite:
-        return toBlackAndWhite(denoiseBox3x3(src));
+        return adaptiveBlackAndWhite(src);
     }
+  }
+
+  /// تدوير بزاوية حرة (موجبة = مع عقارب الساعة) مع خلفية بيضاء دون قص الأطراف.
+  static RawRgbaImage rotateByDegrees(RawRgbaImage src, double degrees) {
+    final a = degrees * math.pi / 180, c = math.cos(a), s = math.sin(a);
+    final w = src.width, h = src.height;
+    final nw = (w * c.abs() + h * s.abs()).round();
+    final nh = (w * s.abs() + h * c.abs()).round();
+    final out = Uint8List(nw * nh * 4)..fillRange(0, nw * nh * 4, 255);
+    for (var y = 0; y < nh; y++) {
+      final dy = y + 0.5 - nh / 2;
+      for (var x = 0; x < nw; x++) {
+        final dx = x + 0.5 - nw / 2;
+        final sx = (c * dx + s * dy + w / 2).floor();
+        final sy = (-s * dx + c * dy + h / 2).floor();
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+        final di = (y * nw + x) * 4;
+        out.setRange(di, di + 4, src.pixels, (sy * w + sx) * 4);
+      }
+    }
+    return RawRgbaImage(width: nw, height: nh, pixels: out);
+  }
+
+  /// تقدير ميل أسطر الكتابة (±10°) بإسقاط البكسلات الداكنة على الأسطر.
+  static double estimateSkewDegrees(RawRgbaImage src) {
+    final w = src.width, h = src.height;
+    final step = math.max(1, math.max(w, h) ~/ 800);
+    int lum(int x, int y) {
+      final i = (y * w + x) * 4;
+      return (src.pixels[i] + src.pixels[i + 1] + src.pixels[i + 2]) ~/ 3;
+    }
+
+    // الوسط فقط (80%) لتجاهل خلفية التصوير عند الحواف.
+    final points = <math.Point<int>>[];
+    var total = 0, count = 0;
+    for (var y = h ~/ 10; y < h - h ~/ 10; y += step) {
+      for (var x = w ~/ 10; x < w - w ~/ 10; x += step) {
+        total += lum(x, y);
+        count++;
+      }
+    }
+    if (count == 0) return 0;
+    final limit = total / count * 0.7;
+    for (var y = h ~/ 10; y < h - h ~/ 10; y += step) {
+      for (var x = w ~/ 10; x < w - w ~/ 10; x += step) {
+        if (lum(x, y) < limit) points.add(math.Point(x ~/ step, y ~/ step));
+      }
+    }
+    if (points.length < 50) return 0;
+
+    var best = 0.0, bestScore = 0.0;
+    for (var k = -20; k <= 20; k++) {
+      final angle = k * 0.5;
+      final t = math.tan(angle * math.pi / 180);
+      final bins = <int, int>{};
+      for (final p in points) {
+        final b = (p.y - p.x * t).round();
+        bins[b] = (bins[b] ?? 0) + 1;
+      }
+      var score = 0.0;
+      for (final n in bins.values) {
+        score += n * n;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = angle;
+      }
+    }
+    return best;
+  }
+
+  static RawRgbaImage deskew(RawRgbaImage src) {
+    final angle = estimateSkewDegrees(src);
+    return angle == 0 ? src : rotateByDegrees(src, -angle);
   }
 
   /// 10) إعادة ترتيب صفحات الصور قبل التصدير أو الدمج.
@@ -272,18 +377,27 @@ class ImageDerivativeEditor {
         rgb[k++] = img.pixels[i + 2];
       }
 
+      final data = zlib.encode(rgb);
+      // صفحة A4 طولية أو عرضية حسب الصورة، مع حفظ نسبة الأبعاد دون تمطيط.
+      final landscape = img.width > img.height;
+      final pw = landscape ? 842.0 : 595.0, ph = landscape ? 595.0 : 842.0;
+      final scale = pw / img.width < ph / img.height ? pw / img.width : ph / img.height;
+      final dw = img.width * scale, dh = img.height * scale;
+
       final imgId = objects.length + 1;
       addObj([
         ...utf8.encode(
           '$imgId 0 obj\n<< /Type /XObject /Subtype /Image /Width ${img.width} '
           '/Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 '
-          '/Length ${rgb.length} >>\nstream\n',
+          '/Filter /FlateDecode /Length ${data.length} >>\nstream\n',
         ),
-        ...rgb,
+        ...data,
         ...utf8.encode('\nendstream\nendobj\n'),
       ]);
 
-      final drawCmd = utf8.encode('q 595 0 0 842 0 0 cm /Im0 Do Q\n');
+      final drawCmd = utf8.encode(
+          'q ${dw.toStringAsFixed(2)} 0 0 ${dh.toStringAsFixed(2)} '
+          '${((pw - dw) / 2).toStringAsFixed(2)} ${((ph - dh) / 2).toStringAsFixed(2)} cm /Im0 Do Q\n');
       final contentId = objects.length + 1;
       addObj([
         ...utf8.encode(
@@ -296,7 +410,7 @@ class ImageDerivativeEditor {
       final pageId = objects.length + 1;
       addObj(
         utf8.encode(
-          '$pageId 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] '
+          '$pageId 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toInt()} ${ph.toInt()}] '
           '/Resources << /XObject << /Im0 $imgId 0 R >> >> /Contents $contentId 0 R >>\nendobj\n',
         ),
       );

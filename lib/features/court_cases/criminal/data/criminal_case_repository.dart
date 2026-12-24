@@ -240,7 +240,7 @@ class CriminalCaseRepository {
 
     final rows = await _db
         .customSelect(
-          'SELECT * FROM court_cases WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC',
+          "SELECT * FROM court_cases WHERE ${clauses.join(' AND ')} AND ${_db.caseScope('court_cases')} ORDER BY created_at DESC",
           variables: vars,
         )
         .get();

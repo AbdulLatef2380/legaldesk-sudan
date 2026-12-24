@@ -106,7 +106,7 @@ void main() {
 
     // النسخة الاحتياطية v5 تشمل document_templates و document_text.
     final backup = await createBackup(session, db, 'backup-pass-p4');
-    expect(backup.manifest.schemaVersion, 5);
+    expect(backup.manifest.schemaVersion, VaultDb.currentSchemaVersion);
     expect(backup.manifest.recordCounts['document_templates'], 1);
     expect(backup.manifest.recordCounts['document_text'], 1);
 

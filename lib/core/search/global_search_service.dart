@@ -30,7 +30,7 @@ class GlobalSearchService {
     // 1) العملاء
     final clients = await _db.customSelect(
       'SELECT client_id, full_name, client_kind FROM clients '
-      'WHERE full_name LIKE ? LIMIT ?',
+      "WHERE full_name LIKE ? AND ${_db.clientScope('clients')} LIMIT ?",
       variables: [Variable.withString(like), Variable.withInt(limitPerType)],
     ).get();
     for (final r in clients) {
@@ -45,7 +45,7 @@ class GlobalSearchService {
     // 2) الملفات القانونية
     final matters = await _db.customSelect(
       'SELECT id, title, domain_code FROM matters '
-      'WHERE title LIKE ? OR subject LIKE ? LIMIT ?',
+      'WHERE (title LIKE ? OR subject LIKE ?) AND ${_db.matterScope('matters')} LIMIT ?',
       variables: [
         Variable.withString(like),
         Variable.withString(like),
@@ -64,7 +64,7 @@ class GlobalSearchService {
     // 3) القضايا
     final cases = await _db.customSelect(
       'SELECT case_id, subject, external_case_number, status_code FROM court_cases '
-      'WHERE subject LIKE ? OR external_case_number LIKE ? LIMIT ?',
+      'WHERE (subject LIKE ? OR external_case_number LIKE ?) AND ${_db.caseScope('court_cases')} LIMIT ?',
       variables: [
         Variable.withString(like),
         Variable.withString(like),
@@ -85,7 +85,8 @@ class GlobalSearchService {
     // 4) المستندات (غير المحذوفة منطقياً فقط)
     final docs = await _db.customSelect(
       'SELECT document_id, original_name, mime_type FROM documents '
-      'WHERE deleted_at IS NULL AND (original_name LIKE ? OR safe_name LIKE ?) LIMIT ?',
+      'WHERE deleted_at IS NULL AND (original_name LIKE ? OR safe_name LIKE ?) '
+      'AND ${_db.documentScope('documents')} LIMIT ?',
       variables: [
         Variable.withString(like),
         Variable.withString(like),

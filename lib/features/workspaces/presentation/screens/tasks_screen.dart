@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/notifications/alarm_service.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -76,7 +80,7 @@ class _TasksScreenState extends State<TasksScreen> {
         floatingActionButton: canManage
             ? FloatingActionButton.extended(
                 onPressed: _busy ? null : _add,
-                icon: const Icon(Icons.add_task),
+                icon: const Icon(AppIcons.addTask),
                 label: const Text('مهمة جديدة'),
               )
             : null,
@@ -86,7 +90,7 @@ class _TasksScreenState extends State<TasksScreen> {
             if (snap.hasError) return const Center(child: Text('تعذر تحميل المهام.'));
             final tasks = snap.data;
             if (tasks == null) return const Center(child: CircularProgressIndicator());
-            if (tasks.isEmpty) return const Center(child: Text('لا توجد مهام بعد.'));
+            if (tasks.isEmpty) return const EmptyState(art: Art.bell, area: Area.work, title: 'لا توجد مهام بعد.');
             return ListView(
               children: [
                 for (final t in tasks)

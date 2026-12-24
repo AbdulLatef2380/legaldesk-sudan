@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -51,7 +55,7 @@ class _CasePartiesScreenState extends State<CasePartiesScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('إضافة طرف إلى الدعوى'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<CasePartyRole>(
@@ -129,7 +133,7 @@ class _CasePartiesScreenState extends State<CasePartiesScreen> {
           ? null
           : FloatingActionButton.extended(
               onPressed: _openAddPartyDialog,
-              icon: const Icon(Icons.person_add_outlined),
+              icon: const Icon(AppIcons.personAddOutlined),
               label: const Text('إضافة طرف'),
             ),
       body: FutureBuilder<List<Map<String, Object?>>>(
@@ -178,9 +182,7 @@ class _CasePartiesScreenState extends State<CasePartiesScreen> {
                           final list =
                               pSnap.data ?? const <CasePartyRecordView>[];
                           if (list.isEmpty) {
-                            return const Center(
-                              child: Text('لا يوجد أطراف مسجلون لهذه الدعوى بعد.'),
-                            );
+                            return const EmptyState(art: Art.people, area: Area.work, title: 'لا يوجد أطراف مسجلون لهذه الدعوى بعد.');
                           }
                           return ListView.builder(
                             itemCount: list.length,
@@ -192,7 +194,7 @@ class _CasePartiesScreenState extends State<CasePartiesScreen> {
                                   vertical: 4,
                                 ),
                                 child: ListTile(
-                                  leading: const Icon(Icons.badge_outlined),
+                                  leading: const Icon(AppIcons.badgeOutlined),
                                   title: Text(p.displayName),
                                   subtitle: Text(p.localizedRoleLabel),
                                 ),

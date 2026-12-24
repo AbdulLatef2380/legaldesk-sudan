@@ -26,6 +26,8 @@ class _FakeAlarmService implements AlarmService {
     required DateTime fireAtUtc,
     required String title,
     String body = 'لديك تذكير محلي مستحق داخل التطبيق.',
+    bool sound = true,
+    bool vibrate = true,
   }) async {
     scheduledIds.add(alarmId);
     return AlarmScheduleResult(

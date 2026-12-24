@@ -1,11 +1,26 @@
+import '../../documents/data/document_repository.dart';
+import '../../documents/domain/document_record.dart';
+import '../../image_editor/presentation/image_derivative_editor_screen.dart';
+import '../../workspaces/presentation/vault_home_screen.dart';
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import '../../../core/platform/device_service.dart';
+import '../../../core/platform/pdf_render_service.dart';
+import 'dart:convert';
+import 'block_editor.dart';
+import 'dart:async';
+import '../../../core/platform/image_import_service.dart';
+import '../../../core/export/office_import.dart';
+import '../domain/draft_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/security/app_error.dart';
+import '../../../core/security/reauth_gate.dart';
+import '../../../core/permissions/rbac.dart';
 import '../../ocr/data/ocr_workspace_repository.dart';
 import '../../ocr/domain/ocr_document_models.dart';
 import '../../../core/export/document_format_router.dart';
-import '../../../core/export/print_preview_builder.dart';
 import '../domain/document_ast.dart';
 import '../../../core/storage/saf_service.dart';
 
@@ -16,12 +31,20 @@ class UnifiedOcrEditorScreen extends StatefulWidget {
     super.key,
     required this.initialDocumentTitle,
     required this.initialAst,
+    required this.guard,
     this.ocrTextId,
     this.ocrWorkspace,
+    this.open,
     this.onExported,
     this.onSaveToVault,
     this.saf = const MethodChannelSafService(),
+    this.draftStore,
   });
+
+  final DraftStore? draftStore;
+
+  /// صلاحيات المستخدم: كل إخراج للمستند خارج الخزينة يتطلب document.export.
+  final PermissionGuard guard;
 
   final SafService saf;
 
@@ -29,6 +52,9 @@ class UnifiedOcrEditorScreen extends StatefulWidget {
   final DocumentAst initialAst;
   final String? ocrTextId;
   final OcrWorkspaceRepository? ocrWorkspace;
+
+  /// الخزينة المفتوحة: تتيح فتح محرر الصور من داخل المحرر.
+  final OpenVault? open;
   final void Function(DocumentExportFormat format, Uint8List bytes)? onExported;
   final Future<void> Function(String fileName, Uint8List bytes, String mimeType)?
       onSaveToVault;
@@ -37,22 +63,22 @@ class UnifiedOcrEditorScreen extends StatefulWidget {
   State<UnifiedOcrEditorScreen> createState() => _UnifiedOcrEditorScreenState();
 }
 
-class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
+class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
+    with WidgetsBindingObserver {
+  late final OcrWorkspaceRepository? _ocrRepo = widget.ocrWorkspace ??
+      (widget.open == null
+          ? null
+          : OcrWorkspaceRepository(widget.open!.db, widget.guard));
+
+  Timer? _autosave;
+  String _savedJson = '';
+  String? _recovery; // مسودة سابقة بانتظار قرار المستخدم
+  bool _autosaveReady = false;
+
   late final TextEditingController _titleCtrl =
       TextEditingController(text: widget.initialDocumentTitle);
-  late final TextEditingController _bodyCtrl = TextEditingController(
-    text: widget.initialAst.blocks
-        .where((b) => b.text.isNotEmpty)
-        .map((b) => b.text)
-        .join('\n\n'),
-  );
+  late EditorDraft _draft = EditorDraft(widget.initialAst);
   late final TextEditingController _ocrCorrectionCtrl = TextEditingController();
-
-  TextAlignMode _align = TextAlignMode.justify;
-  String _direction = 'rtl';
-  double _fontSizePt = 14;
-  bool _bold = false;
-  bool _underline = false;
 
   OcrTextDocument? _ocrDoc;
   bool _loadingOcr = false;
@@ -61,6 +87,8 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initAutosave();
     if (widget.ocrTextId != null && widget.ocrWorkspace != null) {
       _loadOcr();
     }
@@ -68,10 +96,119 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _autosave?.cancel();
+    // آخر حفظ قبل التخلص من الحقول.
+    unawaited(_saveRecovery());
     _titleCtrl.dispose();
-    _bodyCtrl.dispose();
+    _draft.dispose();
     _ocrCorrectionCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) unawaited(_saveRecovery());
+  }
+
+  Future<void> _initAutosave() async {
+    final store = widget.draftStore;
+    if (store == null) return;
+    _savedJson = _buildCurrentAst().toJsonString();
+    try {
+      final old = await store.load();
+      if (!mounted) return;
+      if (old != null) setState(() => _recovery = old);
+    } catch (_) {
+      _setStatus('تعذرت قراءة مسودة الاسترجاع.');
+    }
+    if (!mounted) return;
+    _autosaveReady = true;
+    _autosave = Timer.periodic(
+        const Duration(seconds: 10), (_) => unawaited(_saveRecovery()));
+  }
+
+  /// لا يكتب فوق مسودة سابقة قبل أن يقرر المستخدم مصيرها.
+  Future<void> _saveRecovery() async {
+    final store = widget.draftStore;
+    if (store == null || !_autosaveReady || _recovery != null) return;
+    final json = _buildCurrentAst().toJsonString();
+    if (json == _savedJson) return;
+    try {
+      await store.save(json);
+      _savedJson = json;
+    } catch (_) {
+      // الخزينة أُقفلت أو امتلأ التخزين؛ تُعاد المحاولة في الدورة التالية.
+    }
+  }
+
+  /// بعد حفظ صريح ناجح لا حاجة لمسودة الاسترجاع.
+  Future<void> _clearRecovery() async {
+    if (_recovery != null) return;
+    _savedJson = _buildCurrentAst().toJsonString();
+    try {
+      await widget.draftStore?.clear();
+    } catch (_) {}
+  }
+
+  void _restoreRecovery() {
+    try {
+      _replaceDraft(DocumentAst.fromJsonString(_recovery!));
+    } catch (_) {
+      _setStatus('مسودة الاسترجاع تالفة.');
+    }
+    setState(() => _recovery = null);
+  }
+
+  Future<void> _discardRecovery() async {
+    setState(() => _recovery = null);
+    try {
+      await widget.draftStore?.clear();
+    } catch (_) {}
+  }
+
+  void _replaceDraft(DocumentAst ast) {
+    final old = _draft;
+    setState(() {
+      _draft = EditorDraft(ast);
+      _titleCtrl.text = ast.title;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  Future<String?> _pickImage() async {
+    try {
+      final picked = await widget.saf.pickDocument();
+      if (picked == null || !mounted) return null;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (d) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('تأكيد التخويل'),
+            content: const Text(
+                'أؤكد أنني مخوّل باستخدام هذه الصورة أو هذا التوقيع في المستند.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('إلغاء'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(d, true),
+                child: const Text('أؤكد'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true) return null;
+      return base64Encode(await const ImageImportService().toJpeg(picked.bytes));
+    } on AppError catch (e) {
+      _setStatus(e.messageAr);
+    } catch (_) {
+      _setStatus('تعذر إدراج الصورة.');
+    }
+    return null;
   }
 
   Future<void> _loadOcr() async {
@@ -95,36 +232,12 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  DocumentAst _buildCurrentAst() {
-    final paras = _bodyCtrl.text
-        .split(RegExp(r'\n\s*\n+'))
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
+  DocumentAst _buildCurrentAst() => _draft.toAst(_titleCtrl.text.trim());
 
-    return DocumentAst(
-      title: _titleCtrl.text.trim(),
-      direction: _direction,
-      locale: _direction == 'rtl' ? 'ar' : 'en',
-      header: widget.initialAst.header,
-      footer: widget.initialAst.footer,
-      pageSetup: widget.initialAst.pageSetup,
-      blocks: [
-        for (final p in paras)
-          DocumentBlock(
-            kind: BlockKind.paragraph,
-            text: p,
-            direction: _direction,
-            align: _align,
-            style: TextStyleSpec(
-              fontFamily: 'Traditional Arabic',
-              fontSizePt: _fontSizePt,
-              bold: _bold,
-              underline: _underline,
-            ),
-          ),
-      ],
-    );
+  String get _fileBaseName {
+    final name =
+        _titleCtrl.text.trim().replaceAll(RegExp(r'[\\/:*?"<>|\n]'), '_');
+    return name.isEmpty ? 'document' : name;
   }
 
   static const _mimeTypes = {
@@ -134,14 +247,27 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
     'rtf': 'application/rtf',
     'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'csv': 'text/csv',
+    'png': 'image/png',
+    'jpg': 'image/jpeg',
   };
 
+  bool _mayExport() {
+    if (widget.guard.can(AppPermission.documentExport)) return true;
+    _setStatus('لا تملك صلاحية تصدير المستندات أو طباعتها.');
+    return false;
+  }
+
   Future<void> _export(DocumentExportFormat format) async {
+    if (!_mayExport()) return;
+    if (format == DocumentExportFormat.png ||
+        format == DocumentExportFormat.jpg) {
+      await _exportImage(format);
+      return;
+    }
     try {
       final bytes = DocumentFormatRouter.exportAst(_buildCurrentAst(), format);
-      final name = _titleCtrl.text.trim().replaceAll(RegExp(r'[\\/:*?"<>|\n]'), '_');
       final saved = await widget.saf.saveExportFile(
-        fileName: '${name.isEmpty ? 'document' : name}.${format.extension}',
+        fileName: '$_fileBaseName.${format.extension}',
         mimeType: _mimeTypes[format.extension] ?? 'application/octet-stream',
         bytes: bytes,
       );
@@ -164,6 +290,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
         bytes,
         _mimeTypes[format.extension]!,
       );
+      await _clearRecovery();
       _setStatus('حُفظت نسخة في مستندات الخزينة.');
     } on AppError catch (e) {
       _setStatus(e.messageAr);
@@ -173,6 +300,8 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
   }
 
   Future<void> _print() async {
+    if (!_mayExport()) return;
+    if (!await ReauthGate.confirm()) return;
     try {
       final bytes = DocumentFormatRouter.exportAst(
         _buildCurrentAst(),
@@ -187,10 +316,98 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
     }
   }
 
-  Future<void> _saveOcrCorrection() async {
-    if (_ocrDoc == null || widget.ocrWorkspace == null) return;
+  /// يصدّر صفحة واحدة كصورة برسم ملف PDF نفسه محلياً.
+  Future<void> _exportImage(DocumentExportFormat format) async {
+    if (!_mayExport()) return;
     try {
-      final updated = await widget.ocrWorkspace!.saveCorrectedText(
+      final pdf = DocumentFormatRouter.exportAst(
+        _buildCurrentAst(),
+        DocumentExportFormat.pdf,
+      );
+      const renderer = PdfRenderService();
+      final count = await renderer.pageCount(pdf);
+      var page = 0;
+      if (count > 1) {
+        if (!mounted) return;
+        final chosen = await showDialog<int>(
+          context: context,
+          builder: (d) => SimpleDialog(
+            title: const Text('اختر الصفحة'),
+            children: [
+              for (var i = 0; i < count; i++)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(d, i),
+                  child: Text('صفحة ${i + 1}'),
+                ),
+            ],
+          ),
+        );
+        if (chosen == null) return;
+        page = chosen;
+      }
+      final image = await renderer.renderPage(
+        pdf,
+        page,
+        jpeg: format == DocumentExportFormat.jpg,
+      );
+      final saved = await widget.saf.saveExportFile(
+        fileName: '$_fileBaseName-${page + 1}.${format.extension}',
+        mimeType: _mimeTypes[format.extension]!,
+        bytes: image,
+      );
+      if (saved) widget.onExported?.call(format, image);
+      _setStatus(saved ? 'تم حفظ الصورة.' : 'أُلغي الحفظ.');
+    } on AppError catch (e) {
+      _setStatus(e.messageAr);
+    } catch (e) {
+      _setStatus('تعذر تصدير الصورة: $e');
+    }
+  }
+
+  /// يحفظ المستند بصيغته الداخلية ليُعاد فتحه أو استخدامه كقالب.
+  Future<void> _saveDraftFile() async {
+    if (!_mayExport()) return;
+    try {
+      final saved = await widget.saf.saveExportFile(
+        fileName: '$_fileBaseName.legaldraft',
+        mimeType: 'application/octet-stream',
+        bytes: Uint8List.fromList(
+          utf8.encode(_buildCurrentAst().toJsonString()),
+        ),
+      );
+      if (saved) await _clearRecovery();
+      _setStatus(saved ? 'حُفظ القالب.' : 'أُلغي الحفظ.');
+    } on AppError catch (e) {
+      _setStatus(e.messageAr);
+    } catch (e) {
+      _setStatus('تعذر الحفظ: $e');
+    }
+  }
+
+  Future<void> _openDraftFile() async {
+    try {
+      final picked = await widget.saf.pickDocument();
+      if (picked == null) return;
+      final imported = OfficeImporter.import(picked.name, picked.bytes);
+      if (!mounted) return;
+      // المحتوى الحالي يُحفظ للاسترجاع قبل استبداله.
+      await _saveRecovery();
+      if (!mounted) return;
+      _replaceDraft(imported.ast);
+      if (imported.warnings.isNotEmpty) {
+        _setStatus(imported.warnings.join('\n'));
+      }
+    } on AppError catch (e) {
+      _setStatus(e.messageAr);
+    } catch (_) {
+      _setStatus('تعذر فتح الملف.');
+    }
+  }
+
+  Future<void> _saveOcrCorrection() async {
+    if (_ocrDoc == null || _ocrRepo == null) return;
+    try {
+      final updated = await _ocrRepo!.saveCorrectedText(
         textId: _ocrDoc!.textId,
         correctedText: _ocrCorrectionCtrl.text,
       );
@@ -201,63 +418,60 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
     }
   }
 
-  void _showPrintPreview() {
-    final preview = PrintPreviewBuilder.build(_buildCurrentAst());
-    showDialog<void>(
-      context: context,
-      builder: (_) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: Text('معاينة قبل الطباعة (${preview.pages.length} صفحة)'),
-          content: SizedBox(
-            width: 480,
-            height: 360,
-            child: ListView.builder(
-              itemCount: preview.pages.length,
-              itemBuilder: (_, i) {
-                final pg = preview.pages[i];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (pg.header != null)
-                          Text(
-                            pg.header!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 11, color: Colors.grey),
+  /// المعاينة ترسم ملف PDF الفعلي، فما يظهر هو ما يُطبع.
+  Future<void> _showPrintPreview() async {
+    try {
+      final pdf = DocumentFormatRouter.exportAst(
+        _buildCurrentAst(),
+        DocumentExportFormat.pdf,
+      );
+      const renderer = PdfRenderService();
+      final count = await renderer.pageCount(pdf);
+      if (!mounted) return;
+      // تُرسم كل صفحة مرة واحدة عند ظهورها.
+      final pages = <int, Future<Uint8List>>{};
+      await showDialog<void>(
+        context: context,
+        builder: (d) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text('معاينة قبل الطباعة ($count صفحة)'),
+            content: SizedBox(
+              width: 480,
+              height: 520,
+              child: ListView.builder(
+                itemCount: count,
+                itemBuilder: (_, i) => FutureBuilder<Uint8List>(
+                  future: pages.putIfAbsent(i, () => renderer.renderPage(pdf, i)),
+                  builder: (_, snap) => Card(
+                    child: snap.hasData
+                        ? Image.memory(snap.data!)
+                        : SizedBox(
+                            height: 200,
+                            child: Center(
+                              child: snap.hasError
+                                  ? const Text('تعذر رسم الصفحة')
+                                  : const CircularProgressIndicator(),
+                            ),
                           ),
-                        const Divider(),
-                        for (final b in pg.blocks)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(b.text),
-                          ),
-                        const Divider(),
-                        if (pg.pageNumberLabel != null)
-                          Text(
-                            pg.pageNumberLabel!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                      ],
-                    ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(d).pop(),
+                child: const Text('إغلاق'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('إغلاق'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } on AppError catch (e) {
+      _setStatus(e.messageAr);
+    } catch (e) {
+      _setStatus('تعذرت المعاينة: $e');
+    }
   }
 
   @override
@@ -267,13 +481,13 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
       child: DefaultTabController(
         length: 3,
         child: Scaffold(
-          appBar: AppBar(
-            title: const Text('المحرّر القانوني وOCR والصور'),
+          appBar: PaneAppBar(
+            title: const Text('محرّر المستندات'),
             bottom: const TabBar(
               tabs: [
-                Tab(icon: Icon(Icons.edit_document), text: 'المحرّر'),
-                Tab(icon: Icon(Icons.document_scanner_outlined), text: 'استخراج OCR'),
-                Tab(icon: Icon(Icons.tune), text: 'مشتقات الصور'),
+                Tab(text: 'المحرّر'),
+                Tab(text: 'استخراج OCR'),
+                Tab(text: 'مشتقات الصور'),
               ],
             ),
             actions: [
@@ -281,21 +495,11 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
                 IconButton(
                   tooltip: 'حفظ في الخزينة',
                   onPressed: _saveToVault,
-                  icon: const Icon(Icons.save_outlined),
+                  icon: const Icon(AppIcons.saveOutlined),
                 ),
-              IconButton(
-                tooltip: 'معاينة قبل الطباعة',
-                onPressed: _showPrintPreview,
-                icon: const Icon(Icons.preview_outlined),
-              ),
-              IconButton(
-                tooltip: 'طباعة',
-                onPressed: _print,
-                icon: const Icon(Icons.print_outlined),
-              ),
               PopupMenuButton<DocumentExportFormat>(
                 tooltip: 'تصدير المستند',
-                icon: const Icon(Icons.download_outlined),
+                icon: const Icon(AppIcons.downloadOutlined),
                 onSelected: _export,
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: DocumentExportFormat.pdf, child: Text('PDF — طباعة')),
@@ -304,12 +508,38 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
                   PopupMenuItem(value: DocumentExportFormat.rtf, child: Text('RTF — منسق')),
                   PopupMenuItem(value: DocumentExportFormat.xlsx, child: Text('XLSX — جداول')),
                   PopupMenuItem(value: DocumentExportFormat.csv, child: Text('CSV — بيانات')),
+                  PopupMenuItem(value: DocumentExportFormat.png, child: Text('PNG — صفحة كصورة')),
+                  PopupMenuItem(value: DocumentExportFormat.jpg, child: Text('JPG — صفحة كصورة')),
+                ],
+              ),
+              PopupMenuButton<VoidCallback>(
+                tooltip: 'المزيد',
+                onSelected: (run) => run(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: _openDraftFile, child: const Text('فتح قالب أو DOCX أو XLSX')),
+                  PopupMenuItem(value: _saveDraftFile, child: const Text('حفظ كقالب')),
+                  PopupMenuItem(value: _showPrintPreview, child: const Text('معاينة قبل الطباعة')),
+                  PopupMenuItem(value: _print, child: const Text('طباعة')),
                 ],
               ),
             ],
           ),
           body: Column(
             children: [
+              if (_recovery != null)
+                MaterialBanner(
+                  content: const Text('توجد مسودة محفوظة تلقائياً.'),
+                  actions: [
+                    TextButton(
+                      onPressed: _restoreRecovery,
+                      child: const Text('استعادة'),
+                    ),
+                    TextButton(
+                      onPressed: _discardRecovery,
+                      child: const Text('حذفها'),
+                    ),
+                  ],
+                ),
               if (_statusMsg != null)
                 MaterialBanner(
                   content: Text(_statusMsg!),
@@ -336,110 +566,26 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
     );
   }
 
-  Widget _buildEditorTab() {
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          TextField(
-            controller: _titleCtrl,
-            decoration: const InputDecoration(
-              labelText: 'عنوان المستند القانوني',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: const Text('يمين'),
-                  selected: _align == TextAlignMode.right,
-                  onSelected: (_) => setState(() => _align = TextAlignMode.right),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  label: const Text('وسط'),
-                  selected: _align == TextAlignMode.center,
-                  onSelected: (_) => setState(() => _align = TextAlignMode.center),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  label: const Text('ضبط كلي'),
-                  selected: _align == TextAlignMode.justify,
-                  onSelected: (_) => setState(() => _align = TextAlignMode.justify),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  label: const Text('يسار'),
-                  selected: _align == TextAlignMode.left,
-                  onSelected: (_) => setState(() => _align = TextAlignMode.left),
-                ),
-                const SizedBox(width: 10),
-                FilterChip(
-                  label: const Text('غامق'),
-                  selected: _bold,
-                  onSelected: (v) => setState(() => _bold = v),
-                ),
-                const SizedBox(width: 6),
-                FilterChip(
-                  label: const Text('تسطير'),
-                  selected: _underline,
-                  onSelected: (v) => setState(() => _underline = v),
-                ),
-                const SizedBox(width: 10),
-                ActionChip(
-                  label: Text(_direction == 'rtl' ? 'RTL' : 'LTR'),
-                  onPressed: () =>
-                      setState(() => _direction = _direction == 'rtl' ? 'ltr' : 'rtl'),
-                ),
-                const SizedBox(width: 10),
-                DropdownButton<double>(
-                  value: _fontSizePt,
-                  items: const [
-                    DropdownMenuItem(value: 12, child: Text('12 pt')),
-                    DropdownMenuItem(value: 14, child: Text('14 pt')),
-                    DropdownMenuItem(value: 16, child: Text('16 pt')),
-                    DropdownMenuItem(value: 18, child: Text('18 pt')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _fontSizePt = v);
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: TextField(
-              controller: _bodyCtrl,
-              maxLines: null,
-              expands: true,
-              textDirection:
-                  _direction == 'rtl' ? TextDirection.rtl : TextDirection.ltr,
-              textAlign: switch (_align) {
-                TextAlignMode.right => TextAlign.right,
-                TextAlignMode.left => TextAlign.left,
-                TextAlignMode.center => TextAlign.center,
-                TextAlignMode.justify => TextAlign.justify,
-              },
-              style: TextStyle(
-                fontSize: _fontSizePt,
-                fontWeight: _bold ? FontWeight.bold : FontWeight.normal,
-                decoration:
-                    _underline ? TextDecoration.underline : TextDecoration.none,
-              ),
-              decoration: const InputDecoration(
-                hintText: 'اكتب نص المذكرة أو العقد هنا... (افصل الفقرات بسطر فارغ)',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  Widget _buildEditorTab() => BlockEditor(
+        key: ObjectKey(_draft),
+        draft: _draft,
+        title: _titleCtrl,
+        pickImage: _pickImage,
+      );
+
+  /// يضيف النص المصحح كفقرات في آخر المستند دون حذف ما فيه.
+  void _appendOcrToEditor() {
+    setState(() {
+      for (final p in OcrTextProcessor.splitIntoParagraphs(_ocrCorrectionCtrl.text)) {
+        final dir = p.detectedLanguage.direction;
+        _draft.blocks.add(EditableBlock(DocumentBlock(
+          kind: BlockKind.paragraph,
+          text: p.text,
+          direction: dir,
+          align: dir == 'rtl' ? TextAlignMode.right : TextAlignMode.left,
+        )));
+      }
+    });
   }
 
   Widget _buildOcrTab() {
@@ -457,7 +603,10 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
     final doc = _ocrDoc!;
     return Padding(
       padding: const EdgeInsets.all(12),
-      child: Row(
+      child: Flex(
+        direction: MediaQuery.sizeOf(context).width < 700
+            ? Axis.vertical
+            : Axis.horizontal,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // اللوحة اليمنى: الفقرات المرقمة المكتشفة واللغة
@@ -475,7 +624,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
                     ),
                     Text(
                       'اللغة: ${doc.detectedLanguage.labelAr} • المحرك: ${doc.engine} • الحالة: ${doc.isReviewed ? "تمت المراجعة" : "غير مراجع"}',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                      style: const TextStyle(fontSize: 12, color: kHintGrey),
                     ),
                     const Divider(),
                     Expanded(
@@ -500,7 +649,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 8, height: 8),
           // اللوحة اليسرى: تصحيح النص ونسخه وتصديره دون فقد النص الخام
           Expanded(
             flex: 3,
@@ -525,7 +674,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
                   children: [
                     ElevatedButton.icon(
                       onPressed: _saveOcrCorrection,
-                      icon: const Icon(Icons.save_outlined),
+                      icon: const Icon(AppIcons.saveOutlined),
                       label: const Text('حفظ التصحيح'),
                     ),
                     OutlinedButton.icon(
@@ -535,8 +684,22 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
                         );
                         _setStatus('تم نسخ النص إلى الحافظة.');
                       },
-                      icon: const Icon(Icons.copy),
+                      icon: const Icon(AppIcons.copy),
                       label: const Text('نسخ النص'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _ocrCorrectionCtrl.text =
+                          OcrTextProcessor.reflowLines(_ocrCorrectionCtrl.text),
+                      child: const Text('دمج الأسطر إلى فقرات'),
+                    ),
+                    Builder(
+                      builder: (tabContext) => OutlinedButton(
+                        onPressed: () {
+                          _appendOcrToEditor();
+                          DefaultTabController.of(tabContext).animateTo(0);
+                        },
+                        child: const Text('إضافة إلى المحرر'),
+                      ),
                     ),
                   ],
                 ),
@@ -553,44 +716,99 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen> {
   /// صورة ليحررها. التحرير الحقيقي للصور (قص/تدوير/إضاءة/تباين/فلاتر/حفظ نسخة
   /// عمل مشتقة دون المساس بالأصل) منقول إلى شاشة مستقلة قابلة للفتح من قائمة
   /// كل مستند صورة في شاشة "المستندات (SAF)" ← قائمة المستند ← "تحرير الصورة".
+  Future<void> _editVaultImage(BuildContext tabContext, {bool fromDevice = false}) async {
+    final open = widget.open!;
+    final tabs = DefaultTabController.of(tabContext);
+    try {
+      final repo = DocumentRepository(open.db, open.session, widget.guard);
+      DocumentRecord? doc;
+      if (fromDevice) {
+        final picked = await widget.saf.pickDocument();
+        if (picked == null) return;
+        if (!picked.mimeType.startsWith('image/')) {
+          _setStatus('اختر ملف صورة.');
+          return;
+        }
+        // يُحفظ الأصل مشفراً في الخزينة قبل أي تعديل.
+        doc = await repo.importOriginal(
+          originalName: picked.name,
+          bytes: picked.bytes,
+          mimeType: picked.mimeType,
+          source: 'android_saf',
+        );
+      } else {
+      final images = (await repo.list())
+          .where((d) => d.mimeType.startsWith('image/'))
+          .toList();
+      if (!mounted) return;
+      if (images.isEmpty) {
+        _setStatus('لا توجد صور. استورد صورة من شاشة المستندات أولاً.');
+        return;
+      }
+      doc = await showDialog<DocumentRecord>(
+        context: context,
+        builder: (d) => SimpleDialog(title: const Text('اختر صورة'), children: [
+          for (final image in images)
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, image),
+                child: Text(image.originalName)),
+        ]),
+      );
+      }
+      final target = doc; // final كي تصح داخل الدالة المجهولة
+      if (target == null) return;
+      final bytes = Uint8List.fromList(await repo.readVerifiedOriginal(target.documentId));
+      if (!mounted) return;
+      final textId = await Navigator.of(context).push<String>(MaterialPageRoute(
+        builder: (_) => ImageDerivativeEditorScreen(
+          open: open,
+          documentId: target.documentId,
+          originalName: target.originalName,
+          initialBytes: bytes,
+        ),
+      ));
+      if (textId == null) return;
+      final result = await _ocrRepo!.getOcrDocument(textId);
+      if (!mounted) return;
+      setState(() {
+        _ocrDoc = result;
+        _ocrCorrectionCtrl.text = result.effectiveText;
+      });
+      tabs.animateTo(1);
+    } on AppError catch (e) {
+      _setStatus(e.messageAr);
+    } catch (_) {
+      _setStatus('تعذّر فتح الصورة.');
+    }
+  }
+
   Widget _buildImageFilterTab() {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'مبدأ حماية الأصل الرسمي: تُحفظ كل تحسينات الصور والتعليقات كنسخة عمل أو نسخة مشروحة مستقلة دون الكتابة فوق الأصل المصوَّر.',
-              ),
-            ),
+    if (widget.open == null) {
+      return const Center(child: Text('افتح الخزينة لتحرير الصور.'));
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text(
+            'عدّل صورة من الخزينة ثم استخرج نصها إلى هذا المستند. الأصل لا يتغير.',
+            textAlign: TextAlign.center,
           ),
           const SizedBox(height: 12),
-          Card(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: const Padding(
-              padding: EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'تحرير الصور الفعلي غير متاح من داخل محرر النصوص هذا',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'لتطبيق القص والتدوير والإضاءة والتباين وفلاتر التحسين فعلياً على '
-                    'صورة مستند أصلي وحفظ نسخة عمل مشتقة دون أي تعديل على الأصل:\n'
-                    '١) افتح شاشة "المستندات (SAF)" داخل هذه الخزينة.\n'
-                    '٢) اختر من قائمة أي مستند صورة الخيار "تحرير الصورة".',
-                  ),
-                ],
-              ),
+          Builder(
+            builder: (tabContext) => FilledButton(
+              onPressed: () => _editVaultImage(tabContext),
+              child: const Text('اختيار صورة من الخزينة'),
             ),
           ),
-        ],
+          const SizedBox(height: 8),
+          Builder(
+            builder: (tabContext) => OutlinedButton(
+              onPressed: () => _editVaultImage(tabContext, fromDevice: true),
+              child: const Text('استيراد صورة من الجهاز'),
+            ),
+          ),
+        ]),
       ),
     );
   }

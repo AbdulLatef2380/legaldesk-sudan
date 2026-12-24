@@ -1,3 +1,8 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -71,7 +76,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
   }
 
   late final adv.RemindersRepository _advanced =
-      adv.RemindersRepository(widget.open.db, _guard);
+      adv.RemindersRepository(widget.open.db, _guard, actorId: widget.open.userId);
 
   Future<void> _scheduleDeadline() async {
     final title = await askDialog(context, 'عنوان الموعد');
@@ -152,12 +157,12 @@ class _RemindersScreenState extends State<RemindersScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
+        appBar: PaneAppBar(
           title: const Text('التذكيرات المحلية'),
           actions: [
             IconButton(
               tooltip: 'المهام',
-              icon: const Icon(Icons.checklist),
+              icon: const Icon(AppIcons.checklist),
               onPressed: _busy
                   ? null
                   : () async {
@@ -169,22 +174,22 @@ class _RemindersScreenState extends State<RemindersScreen> {
             ),
             IconButton(
               tooltip: 'تذكير متكرر',
-              icon: const Icon(Icons.repeat),
+              icon: const Icon(AppIcons.repeat),
               onPressed: _busy ? null : _scheduleRepeating,
             ),
             IconButton(
               tooltip: 'الصوت والاهتزاز',
-              icon: const Icon(Icons.volume_up),
+              icon: const Icon(AppIcons.volumeUp),
               onPressed: () => platformChannel.invokeMethod('notificationSettings'),
             ),
             IconButton(
               tooltip: 'موعد بتنبيهات مسبقة',
-              icon: const Icon(Icons.event),
+              icon: const Icon(AppIcons.event),
               onPressed: _busy ? null : _scheduleDeadline,
             ),
             IconButton(
               tooltip: 'إعدادات المنبه الدقيق',
-              icon: Icon(_exactAllowed ? Icons.alarm_on : Icons.alarm_off),
+              icon: Icon(_exactAllowed ? AppIcons.alarmOn : AppIcons.alarmOff),
               onPressed: () async {
                 await widget.alarms.openExactAlarmSettings();
                 await _checkPermission();
@@ -217,16 +222,14 @@ class _RemindersScreenState extends State<RemindersScreen> {
                       builder: (_, snap) {
                         final list = snap.data ?? const <ReminderRecord>[];
                         if (list.isEmpty) {
-                          return const Center(
-                            child: Text('لا توجد تذكيرات مجدولة بعد.'),
-                          );
+                          return const EmptyState(art: Art.bell, area: Area.work, title: 'لا توجد تذكيرات مجدولة بعد.', hint: 'أنشئ تذكيراً ليصلك التنبيه في وقته.');
                         }
                         return ListView(
                           children: [
                             for (final r in list)
                               ListTile(
                                 leading: Icon(
-                                  r.enabled ? Icons.alarm : Icons.alarm_off,
+                                  r.enabled ? AppIcons.alarm : AppIcons.alarmOff,
                                 ),
                                 title: Text(r.taskTitle ?? 'تذكير'),
                                 subtitle: Text(
@@ -237,13 +240,23 @@ class _RemindersScreenState extends State<RemindersScreen> {
                                 trailing: r.enabled
                                     ? Row(mainAxisSize: MainAxisSize.min, children: [
                                         IconButton(
+                                          tooltip: 'تم الاطلاع',
+                                          icon: const Icon(AppIcons.checkCircleOutline),
+                                          onPressed: () => _run(() async {
+                                            // يلغي المنبه في Android ثم يسجل من اطّلع.
+                                            await _remindersRepo.cancel(r.reminderId);
+                                            await _advanced.acknowledgeReminder(r.reminderId);
+                                            return 'سُجل الاطلاع على التنبيه.';
+                                          }),
+                                        ),
+                                        IconButton(
                                           tooltip: 'تأجيل 15 دقيقة',
-                                          icon: const Icon(Icons.snooze),
+                                          icon: const Icon(AppIcons.snooze),
                                           onPressed: () => _snooze(r.reminderId),
                                         ),
                                         IconButton(
                                           tooltip: 'إلغاء',
-                                          icon: const Icon(Icons.cancel_outlined),
+                                          icon: const Icon(AppIcons.cancelOutlined),
                                           onPressed: () => _run(() async {
                                             await _remindersRepo.cancel(r.reminderId);
                                             return 'تم إلغاء التذكير.';
@@ -261,7 +274,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
               ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: _busy ? null : _scheduleQuickReminder,
-          icon: const Icon(Icons.add_alarm),
+          icon: const Icon(AppIcons.addAlarm),
           label: const Text('تذكير جديد'),
         ),
       );

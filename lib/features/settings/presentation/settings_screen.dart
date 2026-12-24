@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/theme/theme_mode_store.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../core/permissions/rbac.dart';
 import '../data/settings_repository.dart';
@@ -118,13 +122,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Directionality(
       textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: PaneAppBar(
           title: Text(_t('الإعدادات والأمان', 'Settings & Security')),
           actions: [
             if (!_loading && _draft != null)
               FilledButton.icon(
                 onPressed: _saving ? null : _save,
-                icon: const Icon(Icons.save_outlined, size: 18),
+                icon: const Icon(AppIcons.saveOutlined, size: 18),
                 label: Text(_t('حفظ', 'Save')),
               ),
             const SizedBox(width: 8),
@@ -195,7 +199,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _cardHeader(
-                Icons.palette_outlined,
+                AppIcons.paletteOutlined,
                 _t('اللغة والمظهر والثيم', 'Language, Appearance & Theme'),
               ),
               const Divider(),
@@ -229,11 +233,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                 ],
                 onChanged: (v) {
-                  if (v != null) _update(s.copyWith(themePreference: v));
+                  if (v == null) return;
+                  setThemeChoice(switch (v) {
+                    AppThemePreference.light => ThemeMode.light,
+                    AppThemePreference.dark => ThemeMode.dark,
+                    AppThemePreference.system => ThemeMode.system,
+                  });
+                  _update(s.copyWith(themePreference: v));
                 },
               ),
               const SizedBox(height: 12),
-              Text(_t('اللون الأساسي', 'Accent Color')),
+              Text(_t('لون الأزرار والتحديد', 'Accent Color')),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -293,7 +303,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _cardHeader(
-                Icons.tune_outlined,
+                AppIcons.tuneOutlined,
                 _t('التخصيص وسلوك البداية', 'Customization & Startup'),
               ),
               const Divider(),
@@ -327,7 +337,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 8),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.badge_outlined),
+                leading: const Icon(AppIcons.badgeOutlined),
                 title: Text(_t('الدور الحالي', 'Current Role')),
                 subtitle: Text(widget.guard.role.labelAr),
               ),
@@ -343,7 +353,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _cardHeader(
-                Icons.security_outlined,
+                AppIcons.securityOutlined,
                 _t('الأمان والخصوصية', 'Security & Privacy'),
               ),
               const Divider(),
@@ -355,7 +365,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'تعديل سياسات الأمان يتطلب صلاحية إدارة المستخدمين أو مالك الخزينة.',
                       'Security policy changes require user management permission.',
                     ),
-                    style: const TextStyle(color: Colors.grey, fontSize: 12),
+                    style: const TextStyle(color: kHintGrey, fontSize: 12),
                   ),
                 ),
               ListTile(
@@ -400,7 +410,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.verified_user_outlined),
+                leading: const Icon(AppIcons.verifiedUserOutlined),
                 title: Text(_t('سجل التدقيق غير القابل للتعديل', 'Immutable Audit Log')),
                 subtitle: Text(
                   _t('مفعّل دائماً ولا يمكن تعطيله.', 'Always enabled (append-only).'),
@@ -410,7 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _canEditSecurity ? widget.onOpenUsersPermissions : null,
-                  icon: const Icon(Icons.manage_accounts_outlined, size: 18),
+                  icon: const Icon(AppIcons.manageAccountsOutlined, size: 18),
                   label: Text(
                     _t('إدارة المستخدمين والصلاحيات والتفويض', 'Manage Users & Permissions'),
                   ),
@@ -428,13 +438,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _cardHeader(
-                Icons.backup_outlined,
+                AppIcons.backupOutlined,
                 _t('النسخ الاحتياطي والاستعادة', 'Backup & Restore'),
               ),
               const Divider(),
               Text(
                 '${_t('ملف التشفير', 'Encryption Profile')}: ${SettingsRepository.defaultEncryptionProfile}',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                style: const TextStyle(fontSize: 12, color: kHintGrey),
               ),
               const SizedBox(height: 8),
               SwitchListTile(
@@ -477,23 +487,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   FilledButton.icon(
                     onPressed: _canManageBackup ? widget.onCreateBackup : null,
-                    icon: const Icon(Icons.lock_outline, size: 18),
+                    icon: const Icon(AppIcons.lockOutline, size: 18),
                     label: Text(_t('إنشاء نسخة مشفرة', 'Create Encrypted Backup')),
                   ),
                   OutlinedButton.icon(
                     onPressed: _canManageBackup ? widget.onVerifyBackup : null,
-                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    icon: const Icon(AppIcons.factCheckOutlined, size: 18),
                     label: Text(_t('فحص نسخة', 'Verify Backup')),
                   ),
                   OutlinedButton.icon(
                     onPressed: _canManageBackup ? widget.onRestoreBackup : null,
-                    icon: const Icon(Icons.restore_outlined, size: 18),
+                    icon: const Icon(AppIcons.restoreOutlined, size: 18),
                     label: Text(_t('استعادة', 'Restore')),
                   ),
                   if (widget.onOpenBackupRestore != null)
                     FilledButton.tonalIcon(
                       onPressed: _canManageBackup ? widget.onOpenBackupRestore : null,
-                      icon: const Icon(Icons.verified_outlined, size: 18),
+                      icon: const Icon(AppIcons.verifiedOutlined, size: 18),
                       label: Text(_t('إدارة النسخ والتحقق (SHA-256)', 'Backup & SHA-256 Screen')),
                     ),
                 ],
@@ -508,7 +518,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
                     _t('لا توجد نسخ مسجلة بعد.', 'No backups recorded yet.'),
-                    style: const TextStyle(color: Colors.grey),
+                    style: const TextStyle(color: kHintGrey),
                   ),
                 )
               else
@@ -516,7 +526,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.archive_outlined, size: 18),
+                    leading: const Icon(AppIcons.archiveOutlined, size: 18),
                     title: Text(entry.fileName),
                     subtitle: Text(
                       '${entry.status.label(_isArabic)} • v${entry.schemaVersion} • ${entry.sizeBytes} B',
@@ -525,7 +535,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       entry.createdAt.length >= 10
                           ? entry.createdAt.substring(0, 10)
                           : entry.createdAt,
-                      style: const TextStyle(fontSize: 11, color: Colors.grey),
+                      style: const TextStyle(fontSize: 11, color: kHintGrey),
                     ),
                   ),
             ],

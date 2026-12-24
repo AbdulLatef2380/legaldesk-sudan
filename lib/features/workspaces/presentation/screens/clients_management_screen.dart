@@ -1,3 +1,8 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import '../../../clients/data/client_repository.dart';
 import '../../../court_registry/presentation/dialogs.dart';
 import 'package:flutter/material.dart';
@@ -48,7 +53,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
-              child: Column(
+              child: Column(spacing: 12, 
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -127,7 +132,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('إضافة ملف عميل'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<ClientEntityKind>(
@@ -326,19 +331,19 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: PaneAppBar(
         title: const Text('إدارة العملاء'),
         actions: [
           IconButton(
             tooltip: 'فحص تعارض المصالح',
-            icon: const Icon(Icons.fact_check_outlined),
+            icon: const Icon(AppIcons.factCheckOutlined),
             onPressed: _openConflictCheckDialog,
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateDialog,
-        icon: const Icon(Icons.person_add_alt_1),
+        icon: const Icon(AppIcons.personAddAlt1),
         label: const Text('عميل جديد'),
       ),
       body: Column(
@@ -380,7 +385,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
                 }
                 final items = snap.data ?? const <ClientExtendedProfile>[];
                 if (items.isEmpty) {
-                  return const Center(child: Text('لا يوجد عملاء بعد.'));
+                  return const EmptyState(art: Art.people, area: Area.work, title: 'لا يوجد عملاء بعد.', hint: 'أضف أول عميل من زر «عميل جديد».');
                 }
                 return ListView.builder(
                   itemCount: items.length,
@@ -394,8 +399,8 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
                       child: ListTile(
                         leading: Icon(
                           p.kind == ClientEntityKind.individual
-                              ? Icons.person_outline
-                              : Icons.business_outlined,
+                              ? AppIcons.personOutline
+                              : AppIcons.businessOutlined,
                         ),
                         title: Text(p.fullName),
                         subtitle: Text(

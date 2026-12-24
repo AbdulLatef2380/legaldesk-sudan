@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app/app.dart';
 import 'app/bootstrap.dart';
 import 'core/storage/vault.dart';
+import 'core/theme/theme_mode_store.dart';
 import 'core/security/temp_file_hygiene.dart';
 import 'features/legal/data/consent_store.dart';
 import 'features/legal/presentation/consent_gate.dart';
@@ -38,6 +39,7 @@ Future<void> main() async {
     await TempFileHygiene.wipeTempDirectory(await getTemporaryDirectory());
   } catch (_) {}
   final base = await getApplicationSupportDirectory();
+  await loadThemeChoice(base);
   runApp(
     ProviderScope(
       overrides: [

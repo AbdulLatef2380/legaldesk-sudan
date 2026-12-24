@@ -13,16 +13,17 @@ class HomeDashboardRepository {
     int listLimit = 6,
   }) async {
     final now = (nowUtc ?? DateTime.now()).toUtc();
-    final dayPrefix = now.toIso8601String().substring(0, 10); // YYYY-MM-DD
+    final dayPrefix = now.toLocal().toIso8601String().substring(0, 10); // يوم المستخدم
 
     final mattersCount = (await _db
-            .customSelect('SELECT COUNT(*) c FROM matters')
+            .customSelect("SELECT COUNT(*) c FROM matters WHERE ${_db.matterScope('matters')}")
             .getSingle())
         .read<int>('c');
 
     final activeCasesCount = (await _db
             .customSelect(
-              "SELECT COUNT(*) c FROM court_cases WHERE status_code NOT IN ('closed', 'archived')",
+              "SELECT COUNT(*) c FROM court_cases WHERE status_code NOT IN ('closed', 'archived') "
+              "AND ${_db.caseScope('court_cases')}",
             )
             .getSingle())
         .read<int>('c');
@@ -31,7 +32,9 @@ class HomeDashboardRepository {
         .customSelect(
           'SELECT h.hearing_id, h.case_id, h.scheduled_at, h.status '
           'FROM hearings h '
-          'WHERE substr(h.scheduled_at, 1, 10) = ? '
+          "WHERE (CASE WHEN h.scheduled_at LIKE '%Z' THEN date(h.scheduled_at, 'localtime') "
+          'ELSE substr(h.scheduled_at, 1, 10) END) = ? '
+          'AND h.case_id IN (SELECT case_id FROM court_cases WHERE ${_db.caseScope('court_cases')}) '
           'ORDER BY h.scheduled_at ASC LIMIT ?',
           variables: [
             Variable.withString(dayPrefix),
@@ -46,6 +49,7 @@ class HomeDashboardRepository {
           'FROM reminders r '
           'JOIN tasks t ON t.task_id = r.task_id '
           'WHERE r.enabled = 1 AND r.fire_at >= ? '
+          "AND ${_db.taskScope('t')} "
           'ORDER BY r.fire_at ASC LIMIT ?',
           variables: [
             Variable.withString(now.toIso8601String()),
@@ -57,7 +61,7 @@ class HomeDashboardRepository {
     final recentDocsRows = await _db
         .customSelect(
           'SELECT document_id, original_name, mime_type, imported_at '
-          'FROM documents WHERE deleted_at IS NULL '
+          'FROM documents WHERE deleted_at IS NULL AND ${_db.documentScope('documents')} '
           'ORDER BY imported_at DESC LIMIT ?',
           variables: [Variable.withInt(listLimit)],
         )
@@ -66,7 +70,7 @@ class HomeDashboardRepository {
     final pendingTasksRows = await _db
         .customSelect(
           'SELECT task_id, title, due_at, priority '
-          "FROM tasks WHERE status = 'pending' "
+          "FROM tasks WHERE status = 'pending' AND ${_db.taskScope('tasks')} "
           'ORDER BY due_at ASC LIMIT ?',
           variables: [Variable.withInt(listLimit)],
         )
@@ -75,7 +79,7 @@ class HomeDashboardRepository {
     final recentAuditRows = await _db
         .customSelect(
           'SELECT action, entity_type, entity_id, at '
-          'FROM audit_events ORDER BY at DESC LIMIT ?',
+          "FROM audit_events WHERE ${_db.auditScope('audit_events')} ORDER BY at DESC LIMIT ?",
           variables: [Variable.withInt(listLimit)],
         )
         .get();

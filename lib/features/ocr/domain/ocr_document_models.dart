@@ -119,6 +119,29 @@ class OcrTextProcessor {
     return paragraphs;
   }
 
+  /// دمج أسطر OCR المقطوعة في فقرات: السطر الفارغ أو علامة نهاية الجملة
+  /// في آخر السطر تبدأ فقرة جديدة.
+  static String reflowLines(String text) {
+    final out = <String>[];
+    var current = '';
+    void flush() {
+      if (current.isNotEmpty) out.add(current);
+      current = '';
+    }
+
+    for (final line in text.split('\n')) {
+      final t = line.trim();
+      if (t.isEmpty) {
+        flush();
+        continue;
+      }
+      current = current.isEmpty ? t : '$current $t';
+      if (RegExp(r'[.:!?؟؛]$').hasMatch(t)) flush();
+    }
+    flush();
+    return out.join('\n\n');
+  }
+
   /// تحويل نص OCR (الخام أو المصحح) إلى DocumentAst لتصديره إلى DOCX أو PDF أو TXT.
   static DocumentAst toDocumentAst(
     OcrTextDocument doc, {

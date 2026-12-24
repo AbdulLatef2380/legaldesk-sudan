@@ -1,10 +1,21 @@
+import 'package:legaldesk/core/format/display_format.dart';
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
+import '../../../document_editor/domain/draft_store.dart';
 import 'package:drift/drift.dart' show Variable;
 import '../../../vault_tools/vault_tools.dart';
+import '../../../../core/security/reauth_gate.dart';
 import '../../../../core/platform/pdf_render_service.dart';
 import '../../../documents/data/document_classification_repository.dart';
 import '../../../documents/domain/document_classification.dart';
 import '../../../documents/presentation/document_preview_screen.dart';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+import '../../../image_editor/data/image_derivative_repository.dart';
+import '../../../image_editor/domain/image_annotation_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import '../../../documents/data/document_operations_repository.dart';
@@ -22,6 +33,7 @@ import '../../../documents/data/document_repository.dart';
 import '../../../documents/domain/document_record.dart';
 import '../../../image_editor/presentation/image_derivative_editor_screen.dart';
 import '../vault_home_screen.dart';
+import '../../../image_editor/presentation/image_merge_screen.dart';
 import '../../../documents/presentation/document_extras.dart';
 
 /// شاشة المستندات الأصلية + استيراد وتصدير عبر Android SAF (Document Picker).
@@ -62,7 +74,7 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
         _guard.require(AppPermission.documentExport);
         final ok = await choose(context, 'ستُنشأ نسخة مؤقتة غير مشفرة لتطبيق آخر',
             const [(true, 'متابعة'), (false, 'إلغاء')]);
-        if (ok != true) return null;
+        if (ok != true || !await ReauthGate.confirm()) return null;
         final bytes = Uint8List.fromList(await _docsRepo.readVerifiedOriginal(doc.documentId));
         await widget.open.db.logAudit(
             action: share ? 'document.share' : 'document.open_external',
@@ -221,6 +233,25 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
     }
   }
 
+  /// ينشئ ورقة A4 بيضاء في الخزينة ويفتحها في المحرر.
+  Future<void> _newBlankPage() async {
+    DocumentRecord? created;
+    await _run(() async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawColor(Colors.white, BlendMode.src);
+      final image = await recorder.endRecording().toImage(1240, 1754);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      created = await _docsRepo.importOriginal(
+        originalName: 'ورقة-${DateTime.now().millisecondsSinceEpoch}.png',
+        bytes: png!.buffer.asUint8List(),
+        mimeType: 'image/png',
+        source: 'blank_page',
+      );
+      return 'أُنشئت ورقة جديدة.';
+    });
+    if (created != null && mounted) await _editImage(created!);
+  }
+
   Future<void> _importViaSaf() async {
     await _run(() async {
       final picked = await widget.saf.pickDocument();
@@ -273,11 +304,24 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
     });
   }
 
+  Future<void> _mergeImages() => _run(() async {
+        final images = (await _docsRepo.list())
+            .where((d) => d.mimeType.startsWith('image/'))
+            .toList()
+            .reversed
+            .toList();
+        if (images.isEmpty) return 'لا توجد صور في الخزينة.';
+        if (!mounted) return null;
+        return Navigator.of(context).push<String>(MaterialPageRoute(
+          builder: (_) => ImageMergeScreen(open: widget.open, images: images),
+        ));
+      });
+
   Future<void> _editImage(DocumentRecord doc) async {
     try {
       final bytes = await _docsRepo.readVerifiedOriginal(doc.documentId);
       if (!mounted) return;
-      await Navigator.of(context).push(
+      final textId = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           builder: (_) => ImageDerivativeEditorScreen(
             open: widget.open,
@@ -287,6 +331,10 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
           ),
         ),
       );
+      if (textId != null) {
+        final result = await _ocrRepo.getOcrDocument(textId);
+        if (mounted) await _openText(result);
+      }
     } on AppError catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.messageAr)));
@@ -323,7 +371,10 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
   Future<void> _openText(OcrTextDocument doc) async {
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => UnifiedOcrEditorScreen(
+        guard: widget.open.guard,
         onSaveToVault: saveDraftToVault(widget.open),
+        open: widget.open,
+ draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
         initialDocumentTitle: 'نص مستخرج',
         initialAst: OcrTextProcessor.toDocumentAst(doc, title: 'نص مستخرج'),
         ocrTextId: doc.textId,
@@ -333,22 +384,50 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
   }
 
   Future<void> _runOcr(DocumentRecord doc) async {
-    final lang = await _pick('لغة المستند', const ['ara', 'eng'],
-        (l) => l == 'ara' ? 'العربية' : 'الإنجليزية');
+    final lang = await _pick(
+        'لغة المستند',
+        const ['ara', 'eng', 'ara+eng'],
+        (l) => l == 'ara'
+            ? 'العربية'
+            : l == 'eng'
+                ? 'الإنجليزية'
+                : 'عربي وإنجليزي معاً');
     if (lang == null) return;
+    // النسخ المشروحة مستبعدة كي لا تُقرأ الملاحظات كأنها من المستند.
+    final versions = ImageDerivativeRepository(widget.open.db, _guard);
+    ImageDerivativeRecord? enhanced;
+    if (doc.mimeType.startsWith('image/')) {
+      final copies = (await versions.listDerivatives(doc.documentId))
+          .where((v) => v.derivativeKind == ImageDerivativeKind.workingCopy);
+      if (copies.isNotEmpty && mounted) {
+        final use = await _pick('مصدر القراءة', const [true, false],
+            (v) => v ? 'أحدث نسخة محسّنة' : 'الصورة الأصلية');
+        if (use == null) return;
+        if (use) enhanced = copies.first;
+      }
+    }
+    final source = enhanced; // final كي تصح ترقية النوع داخل الدالة
     String? textId;
     await _run(() async {
       final bytes = Uint8List.fromList(await _docsRepo.readVerifiedOriginal(doc.documentId));
       final repo = OcrAndDerivativeRepository(widget.open.db, widget.open.session);
       final isPdf = doc.mimeType == 'application/pdf';
       final pages = isPdf ? await _pdf.pageCount(bytes) : 1;
+      var image = bytes;
+      if (!isPdf) {
+        image = source == null
+            ? await _upright(bytes)
+            : Uint8List.fromList(await versions.readVerifiedVersion(
+                widget.open.session, source.versionId));
+      }
       for (var i = 0; i < pages; i++) {
         final id = await repo.runAndSaveOcr(
           engine: const MethodChannelTesseractOcrEngine(),
           documentId: doc.documentId,
-          imageBytes: isPdf ? await _pdf.renderPage(bytes, i) : bytes,
+          imageBytes: isPdf ? await _pdf.renderPage(bytes, i) : image,
           language: lang,
           pageNo: i + 1,
+          versionId: source?.versionId,
         );
         textId ??= id;
       }
@@ -359,6 +438,16 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
     if (mounted) await _openText(result);
   }
 
+  /// Tesseract يتجاهل دوران EXIF، ففك Flutter يطبقه قبل القراءة.
+  Future<Uint8List> _upright(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final image = (await codec.getNextFrame()).image;
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    codec.dispose();
+    return data!.buffer.asUint8List();
+  }
+
   Future<void> _showTexts(DocumentRecord doc) async {
     final texts = await _ocrRepo.listOcrForDocument(doc.documentId);
     if (!mounted) return;
@@ -367,7 +456,12 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
           .showSnackBar(const SnackBar(content: Text('لا توجد نصوص مستخرجة.')));
       return;
     }
-    final chosen = await _pick('النصوص المستخرجة', texts, (t) => 'صفحة ${t.pageNo} — ${t.createdAt}');
+    final chosen = await _pick('النصوص المستخرجة', texts, (t) {
+      final cer = t.isReviewed
+          ? ' — خطأ الأحرف ${(OcrBenchmarkRunner.computeCer(t.effectiveText, t.rawText) * 100).toStringAsFixed(1)}%'
+          : '';
+      return 'صفحة ${t.pageNo} — ${t.createdAt}$cer';
+    });
     if (chosen != null && mounted) await _openText(chosen);
   }
 
@@ -410,7 +504,7 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
       builder: (d) => SimpleDialog(title: Text('النتائج (${hits.length})'), children: [
         for (final h in hits)
           ListTile(
-            leading: Icon(h.entityType == 'folder' ? Icons.folder_outlined : Icons.description_outlined),
+            leading: Icon(h.entityType == 'folder' ? AppIcons.folderOutlined : AppIcons.descriptionOutlined),
             title: Text(h.title),
             subtitle: h.subtitle == null ? null : Text(h.subtitle!),
             onTap: h.entityType != 'document'
@@ -425,14 +519,29 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
     );
   }
 
+  Future<void> _showFingerprint(DocumentRecord d) => showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(d.originalName),
+          content: SelectableText(d.sha256, textDirection: TextDirection.ltr),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
+        appBar: PaneAppBar(
+          keepTitle: _folder != null || _showArchived,
           title: Text(_folder?.$2 ?? (_showArchived ? 'الأرشيف' : 'المستندات')),
           actions: [
             if (_folder != null)
               PopupMenuButton<String>(
-                icon: const Icon(Icons.edit_note),
+                icon: const Icon(AppIcons.editNote),
                 onSelected: _folderAction,
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'rename', child: Text('إعادة تسمية المجلد')),
@@ -441,17 +550,22 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
               ),
             IconButton(
               tooltip: 'المجلدات والأرشيف',
-              icon: const Icon(Icons.folder_open),
+              icon: const Icon(AppIcons.folderOpen),
               onPressed: _busy ? null : _browse,
             ),
             IconButton(
+              tooltip: 'دمج صور في PDF',
+              icon: const Icon(AppIcons.pictureAsPdfOutlined),
+              onPressed: _busy ? null : _mergeImages,
+            ),
+            IconButton(
               tooltip: 'بحث',
-              icon: const Icon(Icons.search),
+              icon: const Icon(AppIcons.search),
               onPressed: _busy ? null : _search,
             ),
             IconButton(
               tooltip: 'تصدير نسخة احتياطية خارجياً',
-              icon: const Icon(Icons.save_alt),
+              icon: const Icon(AppIcons.saveAlt),
               onPressed: _busy ? null : _exportBackupViaSaf,
             ),
           ],
@@ -463,23 +577,21 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
                 builder: (_, snap) {
                   final list = snap.data ?? const <DocumentRecord>[];
                   if (list.isEmpty) {
-                    return const Center(
-                      child: Text('لا توجد مستندات هنا.'),
-                    );
+                    return const EmptyState(art: Art.document, area: Area.docs, title: 'لا توجد مستندات هنا.', hint: 'استورد ملفاً من جهازك ليُحفظ مشفراً داخل الخزينة.');
                   }
                   return ListView(
                     children: [
                       for (final d in list)
                         ListTile(
-                          leading: const Icon(Icons.insert_drive_file_outlined),
+                          leading: const Icon(AppIcons.insertDriveFileOutlined),
                           title: Text(d.originalName),
                           subtitle: Text(
-                            '${d.sizeBytes} بايت — ${d.mimeType}\nSHA-256: ${d.sha256.substring(0, 12)}...',
+                            '${fileKindLabel(d.mimeType)}، ${formatBytes(d.sizeBytes)}',
                           ),
-                          isThreeLine: true,
                           onTap: () => _preview(d),
                           trailing: PopupMenuButton<String>(
                             onSelected: (v) {
+                              if (v == 'hash') _showFingerprint(d);
                               if (v == 'export') _verifyAndExportDoc(d);
                               if (v == 'edit_image') _editImage(d);
                               if (v == 'trash') _softDelete(d);
@@ -506,7 +618,7 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
                                 PopupMenuItem(value: k, child: Text(label)),
                               const PopupMenuItem(
                                 value: 'export',
-                                child: Text('تحقق وتصدير (SAF)'),
+                                child: Text('تحقق وتصدير'),
                               ),
                               if (d.mimeType.startsWith('image/'))
                                 const PopupMenuItem(
@@ -522,6 +634,7 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
                               const PopupMenuItem(value: 'copy', child: Text('إنشاء نسخة')),
                               const PopupMenuItem(value: 'classify', child: Text('تصنيف')),
                               const PopupMenuItem(value: 'tag', child: Text('إضافة وسم')),
+                              const PopupMenuItem(value: 'hash', child: Text('بصمة الملف (SHA-256)')),
                               PopupMenuItem(
                                   value: 'archive',
                                   child: Text(_showArchived ? 'إلغاء الأرشفة' : 'أرشفة')),
@@ -544,10 +657,24 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
                   );
                 },
               ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _busy ? null : _importViaSaf,
-          icon: const Icon(Icons.upload_file),
-          label: const Text('استيراد ملف (SAF)'),
+        floatingActionButton: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            FloatingActionButton.extended(
+              heroTag: 'blankPage',
+              onPressed: _busy ? null : _newBlankPage,
+              icon: const Icon(AppIcons.editDocument),
+              label: const Text('ورقة جديدة'),
+            ),
+            const SizedBox(height: 10),
+            FloatingActionButton.extended(
+              heroTag: 'importFile',
+              onPressed: _busy ? null : _importViaSaf,
+              icon: const Icon(AppIcons.uploadFile),
+              label: const Text('استيراد ملف'),
+            ),
+          ],
         ),
       );
 }

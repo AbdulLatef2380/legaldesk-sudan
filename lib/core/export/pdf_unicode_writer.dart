@@ -3,6 +3,7 @@ import 'dart:io' show zlib;
 import 'dart:typed_data';
 import '../../features/document_editor/domain/document_ast.dart';
 import 'arabic_text.dart';
+import 'rich_markup.dart';
 
 /// قارئ الحد الأدنى من جداول TrueType اللازمة لتضمين الخط.
 class PdfFont {
@@ -62,6 +63,7 @@ class UnicodePdfWriter {
 
   final List<StringBuffer> _pages = [];
   final Map<int, String> _used = {};
+  final List<(Uint8List, int, int, int)> _images = []; // بايتات، عرض، ارتفاع، قنوات
   double _y = 0;
 
   double get _contentWidth =>
@@ -102,51 +104,186 @@ class UnicodePdfWriter {
     return lines;
   }
 
-  void _draw(String text, double left, double width, double y, double size,
-      TextAlignMode align, bool rtl, bool bold, bool underline) {
-    final units = visualOrder(shapeArabic(text), rtlBase: rtl);
+  void _draw(String text, List<int> styles, double left, double width, double y,
+      double size, TextAlignMode align, bool rtl,
+      {bool justify = false, String color = '#000000', StringBuffer? target}) {
+    var offset = 0;
+    final shaped = <ShapedUnit>[];
+    for (final u in shapeArabic(text)) {
+      shaped.add(ShapedUnit(
+          u.code, u.source, offset < styles.length ? styles[offset] : 0));
+      offset += u.source.length;
+    }
+    final units = visualOrder(shaped, rtlBase: rtl);
     if (units.isEmpty) return;
     final w = _measure(units, size);
-    final x = switch (align) {
-      TextAlignMode.left => left,
-      TextAlignMode.center => left + (width - w) / 2,
-      TextAlignMode.right => left + width - w,
-      TextAlignMode.justify => rtl ? left + width - w : left,
-    };
-    final hex = StringBuffer();
-    for (final u in units) {
-      final g = font.glyph(u.code);
-      _used.putIfAbsent(g, () => u.source);
-      hex.write(g.toRadixString(16).padLeft(4, '0'));
+    final spaces = units.where((u) => u.code == 0x20).length;
+    final extra = justify && spaces > 0 ? (width - w) / spaces : 0.0;
+    var x = extra > 0
+        ? left
+        : switch (align) {
+            TextAlignMode.left => left,
+            TextAlignMode.center => left + (width - w) / 2,
+            TextAlignMode.right => left + width - w,
+            TextAlignMode.justify => rtl ? left + width - w : left,
+          };
+    final out = target ?? _pages.last;
+    final rgb = _rgb(color);
+    out.writeln('q $rgb rg $rgb RG');
+    var i = 0;
+    while (i < units.length) {
+      // مقطع بنمط واحد؛ وعند الضبط ينتهي المقطع بعد كل مسافة.
+      final style = units[i].style;
+      var j = i;
+      while (j < units.length && units[j].style == style) {
+        j++;
+        if (extra > 0 && units[j - 1].code == 0x20) break;
+      }
+      final run = units.sublist(i, j);
+      final hex = StringBuffer();
+      for (final u in run) {
+        final g = font.glyph(u.code);
+        _used.putIfAbsent(g, () => u.source);
+        hex.write(g.toRadixString(16).padLeft(4, '0'));
+      }
+      final runWidth = _measure(run, size);
+      final bold = style & RichMarkup.bold != 0;
+      // الميل يُحاكى بإمالة مصفوفة النص لأن الخط المضمَّن بلا نسخة مائلة.
+      final skew = style & RichMarkup.italic != 0 ? '0.2' : '0';
+      out.writeln('BT /F1 $size Tf ${bold ? '2 Tr ${size / 40} w' : '0 Tr'} '
+          '1 0 $skew 1 ${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} Tm <$hex> Tj ET');
+      if (style & RichMarkup.underline != 0) {
+        out.writeln('0.5 w ${x.toStringAsFixed(2)} ${(y - 2).toStringAsFixed(2)} m '
+            '${(x + runWidth).toStringAsFixed(2)} ${(y - 2).toStringAsFixed(2)} l S');
+      }
+      x += runWidth + (run.last.code == 0x20 ? extra : 0);
+      i = j;
     }
-    final out = _pages.last;
-    out.writeln('BT /F1 $size Tf ${bold ? '2 Tr ${size / 40} w' : '0 Tr'} '
-        '${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} Td <$hex> Tj ET');
-    if (underline) {
-      out.writeln('0.5 w ${x.toStringAsFixed(2)} ${(y - 2).toStringAsFixed(2)} m '
-          '${(x + w).toStringAsFixed(2)} ${(y - 2).toStringAsFixed(2)} l S');
+    out.writeln('Q');
+  }
+
+  String _rgb(String hex) {
+    final v = int.tryParse(hex.replaceFirst('#', ''), radix: 16) ?? 0;
+    return [16, 8, 0]
+        .map((s) => (((v >> s) & 0xFF) / 255).toStringAsFixed(3))
+        .join(' ');
+  }
+
+  /// يكرر الترويسة والتذييل ورقم الصفحة داخل هوامش كل صفحة.
+  void stampPages({String? header, String? footer, required bool rtl}) {
+    const size = 10.0;
+    for (var i = 0; i < _pages.length; i++) {
+      void line(String source, double y) {
+        final (text, styles) = RichMarkup.parse(source);
+        _draw(text, styles, page.margins.leftPt, _contentWidth, y, size,
+            TextAlignMode.center, rtl,
+            target: _pages[i]);
+      }
+
+      if (header != null && header.isNotEmpty) {
+        line(header, page.pageHeightPt - page.margins.topPt * 0.6);
+      }
+      if (footer != null && footer.isNotEmpty) {
+        line(footer, page.margins.bottomPt * 0.6);
+      }
+      if (page.showPageNumbers) {
+        line('${page.pageNumberPrefix}${i + 1}/${_pages.length}',
+            page.margins.bottomPt * 0.25);
+      }
     }
   }
 
-  void paragraph(String text,
+  /// يرسم صورة JPEG بعرض مطلوب دون تجاوز مساحة المحتوى.
+  void image(Uint8List jpeg, double widthPt,
+      {TextAlignMode align = TextAlignMode.center}) {
+    final info = jpegInfo(jpeg);
+    if (info == null) return;
+    final (pw, ph, channels) = info;
+    final contentHeight =
+        page.pageHeightPt - page.margins.topPt - page.margins.bottomPt;
+    var w = widthPt > _contentWidth ? _contentWidth : widthPt;
+    var h = w * ph / pw;
+    if (h > contentHeight) {
+      w = w * contentHeight / h;
+      h = contentHeight;
+    }
+    if (_y - h < page.margins.bottomPt) newPage();
+    _y -= h;
+    final x = switch (align) {
+      TextAlignMode.left => page.margins.leftPt,
+      TextAlignMode.right => page.margins.leftPt + _contentWidth - w,
+      _ => page.margins.leftPt + (_contentWidth - w) / 2,
+    };
+    _images.add((jpeg, pw, ph, channels));
+    _pages.last.writeln('q ${w.toStringAsFixed(2)} 0 0 ${h.toStringAsFixed(2)} '
+        '${x.toStringAsFixed(2)} ${_y.toStringAsFixed(2)} cm '
+        '/Im${_images.length - 1} Do Q');
+    _y -= 6;
+  }
+
+  /// أبعاد JPEG وعدد قنواته من رأس الإطار.
+  static (int, int, int)? jpegInfo(Uint8List b) {
+    if (b.length < 4 || b[0] != 0xFF || b[1] != 0xD8) return null;
+    var i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] != 0xFF) return null;
+      final marker = b[i + 1];
+      if (marker == 0xFF) {
+        i++;
+        continue;
+      }
+      if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+        final h = (b[i + 5] << 8) | b[i + 6];
+        final w = (b[i + 7] << 8) | b[i + 8];
+        return w == 0 || h == 0 ? null : (w, h, b[i + 9]);
+      }
+      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+    return null;
+  }
+
+  void paragraph(String source,
       {double size = 12,
       TextAlignMode align = TextAlignMode.right,
       bool rtl = true,
       bool bold = false,
-      bool underline = false}) {
-    for (final line in _wrap(text, size, _contentWidth)) {
-      if (_y - size * 1.5 < page.margins.bottomPt) newPage();
-      _y -= size * 1.5;
-      _draw(line, page.margins.leftPt, _contentWidth, _y, size, align, rtl, bold, underline);
+      bool underline = false,
+      bool italic = false,
+      String color = '#000000'}) {
+    final (text, styles) = _styled(source,
+        (bold ? RichMarkup.bold : 0) |
+        (italic ? RichMarkup.italic : 0) |
+        (underline ? RichMarkup.underline : 0));
+    var cursor = 0;
+    for (final para in text.split('\n')) {
+      final lines = _wrap(para, size, _contentWidth);
+      for (var i = 0; i < lines.length; i++) {
+        final at = text.indexOf(lines[i], cursor);
+        cursor = at + lines[i].length;
+        if (_y - size * 1.5 < page.margins.bottomPt) newPage();
+        _y -= size * 1.5;
+        // السطر الأخير من الفقرة لا يُمدد.
+        _draw(lines[i], styles.sublist(at, cursor), page.margins.leftPt,
+            _contentWidth, _y, size, align, rtl,
+            justify: align == TextAlignMode.justify && i < lines.length - 1,
+            color: color);
+      }
     }
     _y -= size * 0.3;
+  }
+
+  (String, List<int>) _styled(String source, int base) {
+    final (text, styles) = RichMarkup.parse(source);
+    return (text, [for (final s in styles) s | base]);
   }
 
   void table(List<List<String>> rows, {required bool rtl, double size = 11}) {
     for (final row in rows) {
       if (row.isEmpty) continue;
       final cw = _contentWidth / row.length;
-      final cells = [for (final c in row) _wrap(c, size, cw - 8)];
+      final styled = [for (final c in row) _styled(c, 0)];
+      final cells = [for (final c in styled) _wrap(c.$1, size, cw - 8)];
+      final cursors = List<int>.filled(row.length, 0);
       final n = cells.fold<int>(1, (m, c) => c.length > m ? c.length : m);
       // صف يتجاوز الصفحة يُقسم سطراً سطراً.
       for (var l = 0; l < n; l++) {
@@ -155,8 +292,11 @@ class UnicodePdfWriter {
         for (var i = 0; i < cells.length; i++) {
           if (l >= cells[i].length) continue;
           final col = rtl ? row.length - 1 - i : i;
-          _draw(cells[i][l], page.margins.leftPt + col * cw + 4, cw - 8, _y, size,
-              rtl ? TextAlignMode.right : TextAlignMode.left, rtl, false, false);
+          final at = styled[i].$1.indexOf(cells[i][l], cursors[i]);
+          cursors[i] = at + cells[i][l].length;
+          _draw(cells[i][l], styled[i].$2.sublist(at, cursors[i]),
+              page.margins.leftPt + col * cw + 4, cw - 8, _y, size,
+              rtl ? TextAlignMode.right : TextAlignMode.left, rtl);
         }
       }
       _pages.last.writeln('0.3 w ${page.margins.leftPt} ${(_y - 4).toStringAsFixed(2)} m '
@@ -208,10 +348,25 @@ class UnicodePdfWriter {
     }
     map.write('endcmap CMapName currentdict /CMap defineresource pop end end');
     objects.add(stream(ascii.encode(map.toString())));
+    final firstImage = 8 + _pages.length * 2;
+    final xobjects = _images.isEmpty
+        ? ''
+        : ' /XObject << ${[for (var i = 0; i < _images.length; i++) '/Im$i ${firstImage + i} 0 R'].join(' ')} >>';
     for (var i = 0; i < _pages.length; i++) {
       add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.pageWidthPt} ${page.pageHeightPt}] '
-          '/Resources << /Font << /F1 3 0 R >> >> /Contents ${9 + i * 2} 0 R >>');
+          '/Resources << /Font << /F1 3 0 R >>$xobjects >> /Contents ${9 + i * 2} 0 R >>');
       objects.add(stream(ascii.encode(_pages[i].toString())));
+    }
+
+    for (final (data, w, h, channels) in _images) {
+      final space = channels == 1 ? 'DeviceGray' : 'DeviceRGB';
+      objects.add([
+        ...ascii.encode('<< /Type /XObject /Subtype /Image /Width $w /Height $h '
+            '/ColorSpace /$space /BitsPerComponent 8 /Filter /DCTDecode '
+            '/Length ${data.length} >>\nstream\n'),
+        ...data,
+        ...ascii.encode('\nendstream'),
+      ]);
     }
 
     final out = BytesBuilder();

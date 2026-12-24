@@ -1,3 +1,5 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
@@ -233,7 +235,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
           actions: [
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(Icons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 18),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
           ],
@@ -244,7 +246,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Column(
+                child: Column(spacing: 12, 
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -266,7 +268,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     const SizedBox(height: 12),
                     FilledButton.icon(
                       onPressed: (_busy || !canBackup) ? null : _handleCreateBackup,
-                      icon: const Icon(Icons.lock_outline),
+                      icon: const Icon(AppIcons.lockOutline),
                       label: Text(_t('إنشاء وحفظ النسخة', 'Create & Save Backup')),
                     ),
                   ],
@@ -277,7 +279,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Column(
+                child: Column(spacing: 12, 
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -297,7 +299,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: (_busy || !canBackup) ? null : _handleVerifyBackup,
-                      icon: const Icon(Icons.verified_outlined),
+                      icon: const Icon(AppIcons.verifiedOutlined),
                       label: Text(_t('فحص البصمة الآن', 'Verify Checksum')),
                     ),
                     const Divider(height: 24),
@@ -320,7 +322,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     const SizedBox(height: 12),
                     FilledButton.tonalIcon(
                       onPressed: (_busy || !canBackup) ? null : _handleRestoreBackup,
-                      icon: const Icon(Icons.restore_outlined),
+                      icon: const Icon(AppIcons.restoreOutlined),
                       label: Text(_t('استعادة إلى خزينة جديدة معزولة', 'Restore to New Vault')),
                     ),
                   ],
@@ -340,17 +342,17 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     ),
                     const Divider(),
                     if (_history.isEmpty)
-                      Text(_t('لا توجد عمليات مسجلة بعد.', 'No backup operations yet.'), style: const TextStyle(color: Colors.grey))
+                      Text(_t('لا توجد عمليات مسجلة بعد.', 'No backup operations yet.'), style: const TextStyle(color: kHintGrey))
                     else
                       for (final e in _history)
                         ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.history),
+                          leading: const Icon(AppIcons.history),
                           title: Text(e.fileName),
                           trailing: IconButton(
                             tooltip: _t('حفظ خارج التطبيق', 'Save outside the app'),
-                            icon: const Icon(Icons.save_alt),
+                            icon: const Icon(AppIcons.saveAlt),
                             onPressed: (_busy || !canBackup) ? null : () => _exportExisting(e.fileName),
                           ),
                           subtitle: Text(

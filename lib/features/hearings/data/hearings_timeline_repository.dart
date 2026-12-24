@@ -4,6 +4,7 @@ import '../../../core/database/db.dart';
 import '../../../core/security/app_error.dart';
 import '../../../core/permissions/rbac.dart';
 import '../../../core/security/ids.dart';
+import '../domain/hearing_slot.dart';
 import '../domain/hearing_timeline_models.dart';
 
 /// مستودع الجلسات والمواعيد والسجل الزمني الموحد (`Timeline`) لكل قضية.
@@ -64,10 +65,12 @@ class HearingsTimelineRepository {
     final now = nowUtcIso();
     final cleanDate = hearingDate.trim();
     final cleanTime = hearingTime?.trim();
-    final scheduledAt =
-        (cleanTime != null && cleanTime.isNotEmpty && !cleanDate.contains('T'))
-            ? '${cleanDate}T$cleanTime'
-            : cleanDate;
+    final scheduledAt = cleanDate.contains('T')
+        ? cleanDate
+        : hearingSlotUtc(cleanDate, cleanTime);
+    if (nextHearingDate?.trim().isNotEmpty == true) {
+      requireHearingDate(nextHearingDate!);
+    }
 
     final meta = jsonEncode({
       'hearing_date': cleanDate,
@@ -131,7 +134,8 @@ class HearingsTimelineRepository {
     return hearingId;
   }
 
-  Future<void> recordHearingOutcome({
+  /// يعيد معرف الجلسة التالية إن أُنشئت من [nextHearingDate].
+  Future<String?> recordHearingOutcome({
     required String hearingId,
     required String attendanceStatus,
     String? proceedingsSummary,
@@ -145,12 +149,14 @@ class HearingsTimelineRepository {
     ]);
     final row = await _db
         .customSelect(
-          'SELECT case_id, scheduled_at, notes FROM hearings WHERE hearing_id = ?',
+          'SELECT case_id, scheduled_at, notes, next_date, court_id FROM hearings WHERE hearing_id = ?',
           variables: [Variable.withString(hearingId)],
         )
         .getSingleOrNull();
     if (row == null) throw const NotFoundError('الجلسة غير موجودة.');
 
+    final next = nextHearingDate?.trim() ?? '';
+    if (next.isNotEmpty) requireHearingDate(next);
     final meta = _parseMeta(row.data['notes'] as String?);
     meta['attendance_status'] = attendanceStatus;
     if (proceedingsSummary != null) {
@@ -164,13 +170,14 @@ class HearingsTimelineRepository {
     final newStatus =
         attendanceStatus == 'adjourned' ? 'adjourned' : 'completed';
 
+    String? createdId;
     await _db.transaction(() async {
       await _db.customUpdate(
         'UPDATE hearings SET result_code = ?, next_date = COALESCE(?, next_date), '
         'status = ?, notes = ?, updated_at = ? WHERE hearing_id = ?',
         variables: [
           Variable.withString(attendanceStatus),
-          Variable<String>(nextHearingDate?.trim()),
+          Variable<String>(next.isEmpty ? null : next),
           Variable.withString(newStatus),
           Variable.withString(jsonEncode(meta)),
           Variable.withString(now),
@@ -202,7 +209,32 @@ class HearingsTimelineRepository {
         entityId: hearingId,
         actorId: actorId,
       );
+
+      // «الموعد القادم» ينشئ جلسة فعلية ما لم توجد جلسة للقضية في ذلك اليوم.
+      if (next.isNotEmpty) {
+        final dup = await _db.customSelect(
+          'SELECT 1 FROM hearings WHERE case_id = ? AND hearing_id <> ? '
+          'AND (scheduled_at = ? OR notes LIKE ?)',
+          variables: [
+            Variable.withString(caseId),
+            Variable.withString(hearingId),
+            Variable.withString(next),
+            Variable.withString('%"hearing_date":"$next"%'),
+          ],
+        ).get();
+        if (dup.isEmpty) {
+          createdId = await scheduleDetailedHearing(
+            caseId: caseId,
+            hearingDate: next,
+            courtId: row.data['court_id'] as String?,
+            courtName: meta['court_name'] as String?,
+            circuit: meta['circuit'] as String?,
+            judgeName: meta['judge_name'] as String?,
+          );
+        }
+      }
     });
+    return createdId;
   }
 
   /// تغيير موعد الجلسة مع إبقاء الموعد السابق في السجل الزمني (FR-009).
@@ -219,9 +251,7 @@ class HearingsTimelineRepository {
     ]);
     final date = newDate.trim();
     final time = newTime?.trim() ?? '';
-    if (date.isEmpty || DateTime.tryParse(date) == null) {
-      throw const ValidationError('التاريخ الجديد مطلوب بصيغة YYYY-MM-DD.');
-    }
+    final scheduledAt = hearingSlotUtc(date, time);
     if (reason.trim().isEmpty) {
       throw const ValidationError('سبب تغيير الموعد مطلوب.');
     }
@@ -233,7 +263,6 @@ class HearingsTimelineRepository {
         .getSingleOrNull();
     if (row == null) throw const NotFoundError('الجلسة غير موجودة.');
 
-    final scheduledAt = time.isEmpty ? date : '${date}T$time';
     final oldAt = row.read<String>('scheduled_at');
     final meta = _parseMeta(row.data['notes'] as String?);
     meta['hearing_date'] = date;
@@ -341,7 +370,7 @@ class HearingsTimelineRepository {
   Future<List<Map<String, Object?>>> listCasesSummary() async {
     final rows = await _db
         .customSelect(
-          'SELECT case_id, subject, domain_code FROM court_cases ORDER BY created_at DESC',
+          "SELECT case_id, subject, domain_code FROM court_cases WHERE ${_db.caseScope('court_cases')} ORDER BY created_at DESC",
         )
         .get();
     return rows.map((r) => r.data).toList();

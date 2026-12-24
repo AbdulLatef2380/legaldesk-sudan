@@ -1,7 +1,8 @@
 /// تشكيل الحروف العربية (Presentation Forms-B) وترتيب ثنائي الاتجاه مبسّط.
 /// المبسّط: لا يدعم علامات التحكم الصريحة (RLE/LRI...) ولا التداخل العميق.
 class ShapedUnit {
-  const ShapedUnit(this.code, this.source);
+  const ShapedUnit(this.code, this.source, [this.style = 0]);
+  final int style; // أعلام التنسيق (RichMarkup)
   final int code; // المحرف المرسوم
   final String source; // النص المنطقي الأصلي (للنسخ والبحث)
 }
@@ -134,7 +135,7 @@ List<ShapedUnit> visualOrder(List<ShapedUnit> line, {required bool rtlBase}) {
           ? run
           : [
               for (final u in run.reversed)
-                _mirror.containsKey(u.code) ? ShapedUnit(_mirror[u.code]!, u.source) : u,
+                _mirror.containsKey(u.code) ? ShapedUnit(_mirror[u.code]!, u.source, u.style) : u,
             ]);
       start = k;
     }

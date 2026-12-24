@@ -51,23 +51,24 @@ class ReportsRepository {
 
   Future<VaultDashboardSummary> dashboardSummary() async => VaultDashboardSummary(
         vaultId: vaultId,
-        totalClients: await _scalar('SELECT COUNT(*) c FROM clients'),
-        totalMatters: await _scalar('SELECT COUNT(*) c FROM matters'),
+        totalClients: await _scalar("SELECT COUNT(*) c FROM clients WHERE ${_db.clientScope('clients')}"),
+        totalMatters: await _scalar("SELECT COUNT(*) c FROM matters WHERE ${_db.matterScope('matters')}"),
         openMatters: await _scalar(
-          "SELECT COUNT(*) c FROM matters WHERE status = 'open'",
+          "SELECT COUNT(*) c FROM matters WHERE status = 'open' AND ${_db.matterScope('matters')}",
         ),
         closedMatters: await _scalar(
-          "SELECT COUNT(*) c FROM matters WHERE status = 'closed'",
+          "SELECT COUNT(*) c FROM matters WHERE status = 'closed' AND ${_db.matterScope('matters')}",
         ),
-        totalCases: await _scalar('SELECT COUNT(*) c FROM court_cases'),
+        totalCases: await _scalar("SELECT COUNT(*) c FROM court_cases WHERE ${_db.caseScope('court_cases')}"),
         scheduledHearings: await _scalar(
-          "SELECT COUNT(*) c FROM hearings WHERE status IN ('scheduled', 'rescheduled')",
+          "SELECT COUNT(*) c FROM hearings WHERE status IN ('scheduled', 'rescheduled') "
+          "AND case_id IN (SELECT case_id FROM court_cases WHERE ${_db.caseScope('court_cases')})",
         ),
         pendingTasks: await _scalar(
-          "SELECT COUNT(*) c FROM tasks WHERE status = 'pending'",
+          "SELECT COUNT(*) c FROM tasks WHERE status = 'pending' AND ${_db.taskScope('tasks')}",
         ),
         activeDocuments: await _scalar(
-          'SELECT COUNT(*) c FROM documents WHERE deleted_at IS NULL',
+          "SELECT COUNT(*) c FROM documents WHERE deleted_at IS NULL AND ${_db.documentScope('documents')}",
         ),
         inTrashItems: await _scalar(
           "SELECT COUNT(*) c FROM trash_items WHERE status = 'in_trash'",
@@ -79,7 +80,7 @@ class ReportsRepository {
     String? fromUtc,
     String? toUtc,
   }) async {
-    final clauses = <String>[];
+    final clauses = <String>[_db.matterScope('matters')];
     final vars = <Variable<Object>>[];
     if (fromUtc != null) {
       clauses.add('opened_at >= ?');
@@ -89,7 +90,7 @@ class ReportsRepository {
       clauses.add('opened_at <= ?');
       vars.add(Variable.withString(toUtc));
     }
-    final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+    final where = 'WHERE ${clauses.join(' AND ')}';
     final rows = await _db
         .customSelect(
           'SELECT domain_code, COUNT(*) c FROM matters $where GROUP BY domain_code ORDER BY domain_code',
@@ -105,7 +106,8 @@ class ReportsRepository {
   Future<Map<String, int>> casesByStatus() async {
     final rows = await _db
         .customSelect(
-          'SELECT status_code, COUNT(*) c FROM court_cases GROUP BY status_code ORDER BY status_code',
+          "SELECT status_code, COUNT(*) c FROM court_cases WHERE ${_db.caseScope('court_cases')} "
+          'GROUP BY status_code ORDER BY status_code',
         )
         .get();
     return {
@@ -117,7 +119,8 @@ class ReportsRepository {
   Future<List<Map<String, Object?>>> mattersByClient() async => (await _db
           .customSelect(
             'SELECT c.client_id, c.full_name, COUNT(m.id) AS matter_count '
-            'FROM clients c LEFT JOIN matters m ON c.client_id = m.client_id '
+            "FROM clients c LEFT JOIN matters m ON c.client_id = m.client_id AND ${_db.matterScope('m')} "
+            "WHERE ${_db.clientScope('c')} "
             'GROUP BY c.client_id, c.full_name ORDER BY matter_count DESC, c.full_name ASC',
           )
           .get())
@@ -131,6 +134,22 @@ class ReportsRepository {
     if (!needsQuotes) return value;
     final escaped = value.replaceAll('"', '""');
     return '"$escaped"';
+  }
+
+  Future<String> exportCasesByStatusCsv() async {
+    final buf = StringBuffer()..writeln('status,count');
+    for (final e in (await casesByStatus()).entries) {
+      buf.writeln('${_csvEscape(e.key)},${e.value}');
+    }
+    return buf.toString().trimRight();
+  }
+
+  Future<String> exportMattersByClientCsv() async {
+    final buf = StringBuffer()..writeln('client,matters');
+    for (final r in await mattersByClient()) {
+      buf.writeln('${_csvEscape('${r['full_name']}')},${r['matter_count']}');
+    }
+    return buf.toString().trimRight();
   }
 
   Future<String> exportSummaryCsv() async {

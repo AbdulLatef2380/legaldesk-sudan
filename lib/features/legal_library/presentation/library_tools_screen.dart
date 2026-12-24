@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../core/storage/saf_service.dart';
 import '../../court_registry/presentation/dialogs.dart';
@@ -131,7 +132,7 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
       FutureBuilder<List<T>>(
         future: future,
         builder: (_, snap) => ListView(children: [
-          TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add), label: const Text('إضافة')),
+          TextButton.icon(onPressed: onAdd, icon: const Icon(AppIcons.add), label: const Text('إضافة')),
           if (snap.hasError) const ListTile(title: Text('تعذر التحميل.')),
           for (final x in snap.data ?? <T>[]) tile(x),
           if (T == LegalArticleRecord && (snap.data?.length ?? 0) >= _limit)
@@ -163,7 +164,7 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
               actions: [
                 IconButton(
                   tooltip: 'استيراد مواد (JSON)',
-                  icon: const Icon(Icons.upload_file),
+                  icon: const Icon(AppIcons.uploadFile),
                   onPressed: _import,
                 ),
               ],

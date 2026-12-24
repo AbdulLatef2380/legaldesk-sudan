@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../reports/data/reports_repository.dart';
 import '../../workspaces/presentation/vault_home_screen.dart';
@@ -79,7 +80,7 @@ class _CustomizableDashboardScreenState
           actions: [
             IconButton(
               tooltip: 'تخصيص اللوحة',
-              icon: const Icon(Icons.tune),
+              icon: const Icon(AppIcons.tune),
               onPressed: _customize,
             ),
           ],

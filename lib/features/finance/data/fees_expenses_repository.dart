@@ -134,7 +134,7 @@ class FeesExpensesRepository {
     String? status,
   }) async {
     _guard.require(AppPermission.financeView);
-    final clauses = <String>[];
+    final clauses = <String>[_db.financeScope('fee_agreements')];
     final vars = <Variable<Object>>[];
     if (clientId != null) {
       clauses.add('client_id = ?');
@@ -152,7 +152,7 @@ class FeesExpensesRepository {
       clauses.add('status = ?');
       vars.add(Variable.withString(status));
     }
-    final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+    final where = 'WHERE ${clauses.join(' AND ')}';
     final rows = await _db
         .customSelect(
           'SELECT * FROM fee_agreements $where ORDER BY created_at DESC',
@@ -425,7 +425,7 @@ class FeesExpensesRepository {
     String? status,
   }) async {
     _guard.require(AppPermission.financeView);
-    final clauses = <String>[];
+    final clauses = <String>[_db.financeScope('fee_payments')];
     final vars = <Variable<Object>>[];
     if (clientId != null) {
       clauses.add('client_id = ?');
@@ -439,7 +439,7 @@ class FeesExpensesRepository {
       clauses.add('status = ?');
       vars.add(Variable.withString(status));
     }
-    final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+    final where = 'WHERE ${clauses.join(' AND ')}';
     final rows = await _db
         .customSelect(
           'SELECT * FROM fee_payments $where ORDER BY paid_at DESC, created_at DESC',
@@ -454,7 +454,7 @@ class FeesExpensesRepository {
     String? status,
   }) async {
     _guard.require(AppPermission.financeView);
-    final clauses = <String>[];
+    final clauses = <String>[_db.receiptScope('payment_receipts')];
     final vars = <Variable<Object>>[];
     if (clientId != null) {
       clauses.add('client_id = ?');
@@ -464,7 +464,7 @@ class FeesExpensesRepository {
       clauses.add('status = ?');
       vars.add(Variable.withString(status));
     }
-    final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+    final where = 'WHERE ${clauses.join(' AND ')}';
     final rows = await _db
         .customSelect(
           'SELECT * FROM payment_receipts $where ORDER BY issued_at DESC, receipt_no DESC',
@@ -498,7 +498,8 @@ class FeesExpensesRepository {
     final paidRow = await _db
         .customSelect(
           "SELECT COALESCE(SUM(amount_minor), 0) AS total "
-          "FROM fee_payments WHERE agreement_id = ? AND status = 'active'",
+          "FROM fee_payments WHERE agreement_id = ? AND ${_db.financeScope('fee_payments')} AND "
+          "status = 'active'",
           variables: [Variable.withString(agreementId)],
         )
         .getSingle();
@@ -525,7 +526,8 @@ class FeesExpensesRepository {
     final agreedRows = await _db
         .customSelect(
           "SELECT currency_code, COALESCE(SUM(agreed_amount_minor), 0) AS total "
-          "FROM fee_agreements WHERE client_id = ? AND status IN ('active', 'completed') "
+          "FROM fee_agreements WHERE client_id = ? AND ${_db.financeScope('fee_agreements')} AND "
+          "status IN ('active', 'completed') "
           'GROUP BY currency_code',
           variables: [Variable.withString(clientId)],
         )
@@ -534,7 +536,8 @@ class FeesExpensesRepository {
     final expRows = await _db
         .customSelect(
           "SELECT currency_code, COALESCE(SUM(amount_minor), 0) AS total "
-          "FROM case_expenses WHERE client_id = ? AND status = 'active' "
+          "FROM case_expenses WHERE client_id = ? AND ${_db.financeScope('case_expenses')} AND "
+          "status = 'active' "
           "AND billable_to_client = 1 AND paid_by = 'office' "
           'GROUP BY currency_code',
           variables: [Variable.withString(clientId)],
@@ -544,7 +547,8 @@ class FeesExpensesRepository {
     final payRows = await _db
         .customSelect(
           "SELECT currency_code, COALESCE(SUM(amount_minor), 0) AS total "
-          "FROM fee_payments WHERE client_id = ? AND status = 'active' "
+          "FROM fee_payments WHERE client_id = ? AND ${_db.financeScope('fee_payments')} AND "
+          "status = 'active' "
           'GROUP BY currency_code',
           variables: [Variable.withString(clientId)],
         )
@@ -664,7 +668,7 @@ class FeesExpensesRepository {
     String? status,
   }) async {
     _guard.require(AppPermission.financeView);
-    final clauses = <String>[];
+    final clauses = <String>[_db.financeScope('case_expenses')];
     final vars = <Variable<Object>>[];
     if (clientId != null) {
       clauses.add('client_id = ?');
@@ -686,7 +690,7 @@ class FeesExpensesRepository {
       clauses.add('status = ?');
       vars.add(Variable.withString(status));
     }
-    final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+    final where = 'WHERE ${clauses.join(' AND ')}';
     final rows = await _db
         .customSelect(
           'SELECT * FROM case_expenses $where ORDER BY incurred_at DESC, created_at DESC',
@@ -758,13 +762,13 @@ class FeesExpensesRepository {
 
     final agreementRows = await _db
         .customSelect(
-          'SELECT * FROM fee_agreements WHERE client_id = ? AND currency_code = ?',
+          "SELECT * FROM fee_agreements WHERE client_id = ? AND currency_code = ? AND ${_db.financeScope('fee_agreements')}",
           variables: [Variable.withString(clientId), Variable.withString(currency)],
         )
         .get();
     final expenseRows = await _db
         .customSelect(
-          'SELECT * FROM case_expenses WHERE client_id = ? AND currency_code = ?',
+          "SELECT * FROM case_expenses WHERE client_id = ? AND currency_code = ? AND ${_db.financeScope('case_expenses')}",
           variables: [Variable.withString(clientId), Variable.withString(currency)],
         )
         .get();
@@ -772,7 +776,7 @@ class FeesExpensesRepository {
         .customSelect(
           'SELECT p.*, r.receipt_no FROM fee_payments p '
           'LEFT JOIN payment_receipts r ON r.payment_id = p.payment_id '
-          'WHERE p.client_id = ? AND p.currency_code = ?',
+          "WHERE p.client_id = ? AND p.currency_code = ? AND ${_db.financeScope('p')}",
           variables: [Variable.withString(clientId), Variable.withString(currency)],
         )
         .get();
@@ -934,7 +938,7 @@ class FeesExpensesRepository {
         .customSelect(
           'SELECT COUNT(*) AS cnt, COALESCE(SUM(agreed_amount_minor), 0) AS total '
           'FROM fee_agreements '
-          "WHERE currency_code = ? AND status IN ('active', 'completed') "
+          "WHERE ${_db.financeScope('fee_agreements')} AND currency_code = ? AND status IN ('active', 'completed') "
           'AND substr(COALESCE(signed_date, created_at), 1, 7) = ?',
           variables: [Variable.withString(currency), Variable.withString(monthKey)],
         )
@@ -944,7 +948,7 @@ class FeesExpensesRepository {
         .customSelect(
           'SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_minor), 0) AS total '
           'FROM fee_payments '
-          "WHERE currency_code = ? AND status = 'active' "
+          "WHERE ${_db.financeScope('fee_payments')} AND currency_code = ? AND status = 'active' "
           'AND substr(paid_at, 1, 7) = ?',
           variables: [Variable.withString(currency), Variable.withString(monthKey)],
         )
@@ -953,7 +957,7 @@ class FeesExpensesRepository {
     final rcpRow = await _db
         .customSelect(
           'SELECT COUNT(*) AS cnt FROM payment_receipts '
-          "WHERE currency_code = ? AND status = 'issued' "
+          "WHERE ${_db.receiptScope('payment_receipts')} AND currency_code = ? AND status = 'issued' "
           'AND substr(issued_at, 1, 7) = ?',
           variables: [Variable.withString(currency), Variable.withString(monthKey)],
         )
@@ -967,7 +971,7 @@ class FeesExpensesRepository {
           "COALESCE(SUM(CASE WHEN paid_by = 'office' THEN amount_minor ELSE 0 END), 0) AS office_paid, "
           'COALESCE(SUM(CASE WHEN billable_to_client = 0 THEN amount_minor ELSE 0 END), 0) AS office_borne '
           'FROM case_expenses '
-          "WHERE currency_code = ? AND status = 'active' "
+          "WHERE ${_db.financeScope('case_expenses')} AND currency_code = ? AND status = 'active' "
           'AND substr(incurred_at, 1, 7) = ?',
           variables: [Variable.withString(currency), Variable.withString(monthKey)],
         )
@@ -976,7 +980,8 @@ class FeesExpensesRepository {
     final snapAgreed = (await _db
             .customSelect(
               'SELECT COALESCE(SUM(agreed_amount_minor), 0) AS total '
-              "FROM fee_agreements WHERE currency_code = ? AND status IN ('active', 'completed')",
+              "FROM fee_agreements WHERE currency_code = ? AND ${_db.financeScope('fee_agreements')} AND "
+          "status IN ('active', 'completed')",
               variables: [Variable.withString(currency)],
             )
             .getSingle())
@@ -984,7 +989,8 @@ class FeesExpensesRepository {
     final snapBillableExp = (await _db
             .customSelect(
               'SELECT COALESCE(SUM(amount_minor), 0) AS total '
-              "FROM case_expenses WHERE currency_code = ? AND status = 'active' "
+              "FROM case_expenses WHERE currency_code = ? AND ${_db.financeScope('case_expenses')} AND "
+          "status = 'active' "
               "AND billable_to_client = 1 AND paid_by = 'office'",
               variables: [Variable.withString(currency)],
             )
@@ -993,7 +999,8 @@ class FeesExpensesRepository {
     final snapPaid = (await _db
             .customSelect(
               'SELECT COALESCE(SUM(amount_minor), 0) AS total '
-              "FROM fee_payments WHERE currency_code = ? AND status = 'active'",
+              "FROM fee_payments WHERE currency_code = ? AND ${_db.financeScope('fee_payments')} AND "
+          "status = 'active'",
               variables: [Variable.withString(currency)],
             )
             .getSingle())

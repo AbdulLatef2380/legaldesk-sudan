@@ -1,3 +1,8 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import '../../../legal_matters/application/create_matter.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
@@ -89,7 +94,7 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('فتح ملف قانوني داخلي (Matter)'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
@@ -154,6 +159,33 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
     }
   }
 
+  /// اختيار مستخدم ثم منحه الاطلاع على الملف أو سحبه منه.
+  Future<void> _access(int matterId) async {
+    final users = await _matterRepo.assignableUsers();
+    final granted = await _matterRepo.accessUsers(matterId);
+    if (!mounted) return;
+    final id = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('تفويض الاطلاع (اضغط للمنح أو السحب)'),
+        children: [
+          for (final u in users)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, u.id),
+              child: Text(granted.contains(u.id) ? '✓ ${u.name}' : u.name),
+            ),
+        ],
+      ),
+    );
+    if (id == null) return;
+    try {
+      await _matterRepo.setAccess(matterId, id, !granted.contains(id));
+      _showMsg(granted.contains(id) ? 'سُحب التفويض.' : 'مُنح الاطلاع.');
+    } on AppError catch (e) {
+      _showMsg(e.messageAr);
+    }
+  }
+
   Future<void> _openCreateCourtCaseDialog(MatterCaseSummary summary) async {
     final subjectCtrl = TextEditingController(text: summary.matter.title);
     final caseNoCtrl = TextEditingController();
@@ -166,7 +198,7 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
       builder: (d) => AlertDialog(
         title: Text('إنشاء دعوى قضائية لملف: ${summary.matter.title}'),
         content: SingleChildScrollView(
-          child: Column(
+          child: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
@@ -227,10 +259,10 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('الملفات القانونية والدعاوى')),
+      appBar: PaneAppBar(title: const Text('الملفات القانونية والدعاوى')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateMatterDialog,
-        icon: const Icon(Icons.create_new_folder_outlined),
+        icon: const Icon(AppIcons.createNewFolderOutlined),
         label: const Text('ملف قانوني داخلي'),
       ),
       body: Column(
@@ -278,9 +310,7 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
                 }
                 final items = snap.data ?? const <MatterCaseSummary>[];
                 if (items.isEmpty) {
-                  return const Center(
-                    child: Text('لا توجد ملفات قانونية مطابقة بعد.'),
-                  );
+                  return const EmptyState(art: Art.caseFile, area: Area.work, title: 'لا توجد ملفات قانونية مطابقة بعد.', hint: 'أنشئ ملفاً من زر «ملف قانوني داخلي»، أو غيّر التصفية.');
                 }
                 return ListView.builder(
                   itemCount: items.length + (items.length >= _limit ? 1 : 0),
@@ -303,8 +333,8 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
                       child: ListTile(
                         leading: Icon(
                           s.isPreLitigation
-                              ? Icons.folder_open_outlined
-                              : Icons.balance_outlined,
+                              ? AppIcons.folderOpenOutlined
+                              : AppIcons.balanceOutlined,
                         ),
                         title: Text(s.matter.title),
                         onTap: () => _assign(s.matter.id),
@@ -322,8 +352,13 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
                                     child: const Text('فتح دعوى'),
                                   ),
                                   IconButton(
+                                    tooltip: 'تفويض الاطلاع',
+                                    icon: const Icon(AppIcons.personOutline),
+                                    onPressed: () => _access(s.matter.id),
+                                  ),
+                                  IconButton(
                                     tooltip: 'إغلاق الملف',
-                                    icon: const Icon(Icons.task_alt),
+                                    icon: const Icon(AppIcons.taskAlt),
                                     onPressed: () => _closeMatter(s),
                                   ),
                                 ],

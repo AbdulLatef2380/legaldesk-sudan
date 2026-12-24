@@ -163,7 +163,7 @@ class ClientProfileRepository {
     ClientEntityKind? kindFilter,
   }) async {
     final rows = await _db
-        .customSelect('SELECT * FROM clients ORDER BY created_at DESC')
+        .customSelect("SELECT * FROM clients WHERE ${_db.clientScope('clients')} ORDER BY created_at DESC")
         .get();
     final out = <ClientExtendedProfile>[];
     for (final row in rows) {

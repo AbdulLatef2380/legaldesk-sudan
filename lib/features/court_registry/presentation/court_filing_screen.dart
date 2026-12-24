@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -182,15 +183,15 @@ class _CourtFilingScreenState extends State<CourtFilingScreen> {
             if (widget.onOpenCourts != null)
               IconButton(
                   tooltip: 'دليل المحاكم',
-                  icon: const Icon(Icons.account_balance),
+                  icon: const Icon(AppIcons.accountBalance),
                   onPressed: widget.onOpenCourts),
             if (widget.onOpenAudit != null)
               IconButton(
                   tooltip: 'سجل التدقيق',
-                  icon: const Icon(Icons.fact_check_outlined),
+                  icon: const Icon(AppIcons.factCheckOutlined),
                   onPressed: widget.onOpenAudit),
-            IconButton(tooltip: 'بحث', icon: const Icon(Icons.search), onPressed: widget.onSearch),
-            IconButton(tooltip: 'تصدير CSV', icon: const Icon(Icons.save_alt), onPressed: _exportStats),
+            IconButton(tooltip: 'بحث', icon: const Icon(AppIcons.search), onPressed: widget.onSearch),
+            IconButton(tooltip: 'تصدير CSV', icon: const Icon(AppIcons.saveAlt), onPressed: _exportStats),
           ]),
           body: ListView(padding: const EdgeInsets.all(12), children: [
             FutureBuilder<JudicialStatsSummary>(
@@ -216,7 +217,7 @@ class _CourtFilingScreenState extends State<CourtFilingScreen> {
             const Divider(),
             if (widget.canRegister)
               FilledButton.icon(
-                  onPressed: _receive, icon: const Icon(Icons.add), label: const Text('استلام عريضة')),
+                  onPressed: _receive, icon: const Icon(AppIcons.add), label: const Text('استلام عريضة')),
             FutureBuilder<List<CourtIntakeReceipt>>(
               future: _intakes,
               builder: (_, snap) => Column(children: [

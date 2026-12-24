@@ -4,6 +4,7 @@ import '../../../core/database/db.dart';
 import '../../../core/security/app_error.dart';
 import '../../../core/permissions/rbac.dart';
 import '../../../core/security/ids.dart';
+import '../../../core/storage/vault.dart';
 import '../domain/image_annotation_models.dart';
 
 /// مستودع النسخ المشتقة للصور (6.2):
@@ -93,6 +94,22 @@ class ImageDerivativeRepository {
     });
 
     return record;
+  }
+
+  /// قراءة نسخة مشتقة بعد التحقق من بصمتها.
+  Future<List<int>> readVerifiedVersion(
+      VaultSession session, String versionId) async {
+    _guard.require(AppPermission.documentView);
+    final row = await _db.customSelect(
+      'SELECT encrypted_object_id, sha256 FROM document_versions WHERE version_id = ?',
+      variables: [Variable.withString(versionId)],
+    ).getSingleOrNull();
+    if (row == null) throw const NotFoundError('النسخة غير موجودة.');
+    final bytes = await session.get(row.read<String>('encrypted_object_id'));
+    if (await sha256Hex(bytes) != row.read<String>('sha256')) {
+      throw const IntegrityError('بصمة النسخة لا تطابق السجل المحفوظ.');
+    }
+    return bytes;
   }
 
   /// استعراض سلسلة النسخ المشتقة لمستند مصوّر مع بقاء الأصل منفصلاً ومحمياً.

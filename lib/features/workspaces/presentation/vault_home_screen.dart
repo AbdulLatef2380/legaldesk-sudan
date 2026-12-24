@@ -1,3 +1,11 @@
+import '../../vault_tools/more_tools_screen.dart';
+import 'package:legaldesk/features/court_cases/case_labels.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/area_icon.dart';
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
+import '../../document_editor/domain/draft_store.dart';
 import '../../vault_tools/categories.dart';
 import '../../vault_tools/vault_tools.dart';
 import '../../../core/security/session_guard.dart';
@@ -265,7 +273,7 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
 
   Future<void> _openNewCaseForm(bool isArabic) async {
     final matters =
-        await widget.open.db.customSelect('SELECT id, title FROM matters ORDER BY id DESC').get();
+        await widget.open.db.customSelect("SELECT id, title FROM matters WHERE ${widget.open.db.matterScope('matters')} ORDER BY id DESC").get();
     if (!mounted) return;
     int? matterId;
     if (matters.isNotEmpty) {
@@ -326,6 +334,7 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
         'CSV export',
         () => CsvExportScreen(open: o)
       ),
+      ('أدوات إضافية', 'More tools', () => MoreToolsScreen(open: o)),
       ('سجل التدقيق', 'Audit log', () => AuditLogScreen(db: o.db)),
       (
         'بحث القضايا والعملاء',
@@ -351,20 +360,62 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
       ),
       ('لوحة مخصصة', 'Dashboard', () => CustomizableDashboardScreen(open: o)),
     ];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.all(8),
-      child: Row(children: [
-        for (final (arLabel, enLabel, build) in items)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 8),
-            child: ActionChip(
-              label: Text(ar ? arLabel : enLabel),
-              onPressed: () => Navigator.of(context)
-                  .push(MaterialPageRoute<void>(builder: (_) => build())),
+    // أنواع القضايا ظاهرة دائماً، وبقية الأدوات في قائمة واحدة.
+    const categoryIcons = [
+      AppIcons.gavelOutlined,
+      AppIcons.handshakeOutlined,
+      AppIcons.familyRestroom,
+      AppIcons.accountBalance,
+      AppIcons.homeWorkOutlined,
+    ];
+    final categories = items.sublist(3, 8);
+    final tools = [...items.sublist(0, 3), ...items.sublist(8)];
+    void open(Widget Function() build) => Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => build()));
+
+    return Builder(
+      builder: (context) => Material(
+        color: context.palette.surface,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Row(children: [
+            for (var i = 0; i < categories.length; i++)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: ActionChip(
+                  avatar: Icon(categoryIcons[i], size: 18, color: context.palette.work),
+                  label: Text(ar ? categories[i].$1 : categories[i].$2),
+                  onPressed: () => open(categories[i].$3),
+                ),
+              ),
+            ActionChip(
+              avatar: const Icon(AppIcons.listAltOutlined, size: 18),
+              label: Text(ar ? 'كل الأدوات' : 'All tools'),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (sheet) => SafeArea(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final (arLabel, enLabel, build) in tools)
+                        ListTile(
+                          title: Text(ar ? arLabel : enLabel),
+                          trailing: const Icon(AppIcons.chevronRight),
+                          onTap: () {
+                            Navigator.pop(sheet);
+                            open(build);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-      ]),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -418,10 +469,15 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
               return DocumentsSafScreen(open: widget.open);
             case NavDestinationId.reminders:
               return RemindersScreen(open: widget.open);
-            case NavDestinationId.editor:
             case NavDestinationId.ocr:
+              // الاستخراج يبدأ من مستند: من قائمته «استخراج النص (OCR)».
+              return DocumentsSafScreen(open: widget.open);
+            case NavDestinationId.editor:
               return UnifiedOcrEditorScreen(
+                guard: widget.open.guard,
                 onSaveToVault: saveDraftToVault(widget.open),
+                open: widget.open,
+ draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
                 initialDocumentTitle:
                     isArabic ? 'مسودة قانونية جديدة' : 'New Legal Draft',
                 initialAst: DocumentAst(
@@ -442,7 +498,10 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => UnifiedOcrEditorScreen(
+                        guard: widget.open.guard,
                         onSaveToVault: saveDraftToVault(widget.open),
+                        open: widget.open,
+ draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
                         initialDocumentTitle: title,
                         initialAst: ast,
                       ),
@@ -544,7 +603,7 @@ class _CasesDirectoryViewState extends State<_CasesDirectoryView> {
       floatingActionButton: widget.canCreate
           ? FloatingActionButton.extended(
               onPressed: widget.onAddCase,
-              icon: const Icon(Icons.add),
+              icon: const Icon(AppIcons.add),
               label: Text(widget.isArabic ? 'إضافة قضية' : 'New Case'),
             )
           : null,
@@ -556,12 +615,16 @@ class _CasesDirectoryViewState extends State<_CasesDirectoryView> {
           }
           final cases = snap.data ?? const [];
           if (cases.isEmpty) {
-            return Center(
-              child: Text(
-                widget.isArabic
-                    ? 'لا توجد قضايا مسجلة بعد.'
-                    : 'No cases recorded yet.',
-              ),
+            return EmptyState(
+              art: Art.caseFile,
+              title: widget.isArabic
+                  ? 'لا توجد قضايا مسجلة بعد.'
+                  : 'No cases recorded yet.',
+              hint: widget.canCreate
+                  ? (widget.isArabic
+                      ? 'أضف أول قضية من زر «إضافة قضية».'
+                      : 'Add your first case with “New Case”.')
+                  : null,
             );
           }
           return RefreshIndicator(
@@ -575,22 +638,27 @@ class _CasesDirectoryViewState extends State<_CasesDirectoryView> {
               itemCount: cases.length,
               itemBuilder: (_, i) {
                 final c = cases[i];
-                return Card(
+                final status = caseStatusLabel(c.statusCode, widget.isArabic);
+                return SpineCard(
+                  area: c.statusCode == 'in_hearing'
+                      ? Area.urgent
+                      : (c.statusCode == 'closed' || c.statusCode == 'archived'
+                          ? Area.system
+                          : Area.work),
                   child: ListTile(
-                    leading: const Icon(Icons.gavel_outlined),
                     title: Text(c.subject ?? c.externalCaseNumber ?? c.caseId),
                     subtitle: Text([
-                      c.domainCode,
-                      c.statusCode,
+                      caseDomainLabel(c.domainCode, widget.isArabic),
+                      status,
                       if (_names[c.caseId] != null) _names[c.caseId]!,
-                    ].join(' • ')),
+                    ].join(widget.isArabic ? '، ' : ', ')),
                     onLongPress: widget.canCreate
                         ? () async {
                             await widget.onSetCategory(c.caseId);
                             await _loadNames();
                           }
                         : null,
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const Icon(AppIcons.chevronRight),
                     onTap: () => widget.onOpenCase(c.caseId),
                   ),
                 );

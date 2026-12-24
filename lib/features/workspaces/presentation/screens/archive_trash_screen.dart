@@ -1,3 +1,8 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -62,12 +67,12 @@ class _ArchiveTrashScreenState extends State<ArchiveTrashScreen> {
   Widget build(BuildContext context) => DefaultTabController(
         length: 2,
         child: Scaffold(
-          appBar: AppBar(
+          appBar: PaneAppBar(
             title: const Text('الأرشيف والسلة'),
             bottom: const TabBar(
               tabs: [
-                Tab(icon: Icon(Icons.folder_copy_outlined), text: 'المجلدات'),
-                Tab(icon: Icon(Icons.delete_outline), text: 'سلة المحذوفات'),
+                Tab(icon: Icon(AppIcons.folderCopyOutlined), text: 'المجلدات'),
+                Tab(icon: Icon(AppIcons.deleteOutline), text: 'سلة المحذوفات'),
               ],
             ),
           ),
@@ -80,9 +85,7 @@ class _ArchiveTrashScreenState extends State<ArchiveTrashScreen> {
                       builder: (_, snap) {
                         final list = snap.data ?? const [];
                         if (list.isEmpty) {
-                          return const Center(
-                            child: Text('لا توجد مجلدات أرشيف بعد.'),
-                          );
+                          return const EmptyState(art: Art.books, area: Area.knowledge, title: 'لا توجد مجلدات أرشيف بعد.');
                         }
                         return ListView(
                           children: [
@@ -90,8 +93,8 @@ class _ArchiveTrashScreenState extends State<ArchiveTrashScreen> {
                               ListTile(
                                 leading: Icon(
                                   (f['pinned'] as int? ?? 0) == 1
-                                      ? Icons.push_pin
-                                      : Icons.folder_outlined,
+                                      ? AppIcons.pushPin
+                                      : AppIcons.folderOutlined,
                                 ),
                                 title: Text('${f['name']}'),
                                 subtitle: Text(
@@ -102,7 +105,7 @@ class _ArchiveTrashScreenState extends State<ArchiveTrashScreen> {
                                   children: [
                                     IconButton(
                                       tooltip: 'تثبيت',
-                                      icon: const Icon(Icons.push_pin_outlined),
+                                      icon: const Icon(AppIcons.pushPinOutlined),
                                       onPressed: () => _run(() async {
                                         final current =
                                             (f['pinned'] as int? ?? 0) == 1;
@@ -115,7 +118,7 @@ class _ArchiveTrashScreenState extends State<ArchiveTrashScreen> {
                                     ),
                                     IconButton(
                                       tooltip: 'أرشفة',
-                                      icon: const Icon(Icons.archive_outlined),
+                                      icon: const Icon(AppIcons.archiveOutlined),
                                       onPressed: () => _run(() async {
                                         await _archiveRepo.archiveFolder(
                                           f['folder_id']! as String,
@@ -143,7 +146,7 @@ class _ArchiveTrashScreenState extends State<ArchiveTrashScreen> {
                           children: [
                             for (final t in list)
                               ListTile(
-                                leading: const Icon(Icons.restore_from_trash),
+                                leading: const Icon(AppIcons.restoreFromTrash),
                                 title: Text('${t['entity_type']} #${t['entity_id']}'),
                                 subtitle: Text(
                                   'الحالة: ${t['status']} — السبب: ${t['deletion_reason']}',
@@ -168,7 +171,7 @@ class _ArchiveTrashScreenState extends State<ArchiveTrashScreen> {
                 ),
           floatingActionButton: FloatingActionButton(
             onPressed: _busy ? null : _addFolder,
-            child: const Icon(Icons.create_new_folder_outlined),
+            child: const Icon(AppIcons.createNewFolderOutlined),
           ),
         ),
       );

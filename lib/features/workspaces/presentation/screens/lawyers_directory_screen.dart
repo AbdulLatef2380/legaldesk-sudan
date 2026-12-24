@@ -1,3 +1,5 @@
+import 'package:legaldesk/features/court_cases/case_labels.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/permissions/rbac.dart';
 import '../../../hearings/data/case_repository.dart';
@@ -52,14 +54,14 @@ class _LawyersDirectoryScreenState extends State<LawyersDirectoryScreen> {
                     children: [
                       for (final caseId in caseIds)
                         ListTile(
-                          leading: const Icon(Icons.gavel_outlined),
+                          leading: const Icon(AppIcons.gavelOutlined),
                           title: Text(
                             byId[caseId]?.subject ??
                                 byId[caseId]?.externalCaseNumber ??
                                 caseId,
                           ),
                           subtitle: byId[caseId] != null
-                              ? Text('${byId[caseId]!.domainCode} • ${byId[caseId]!.statusCode}')
+                              ? Text('${caseDomainLabel(byId[caseId]!.domainCode, true)}، ${caseStatusLabel(byId[caseId]!.statusCode, true)}')
                               : null,
                           onTap: () {
                             Navigator.pop(d);
@@ -122,7 +124,7 @@ class _LawyersDirectoryScreenState extends State<LawyersDirectoryScreen> {
                       '${l.isActive ? '' : ' • غير نشط'} • '
                       'القضايا الفعّالة: ${l.activeCasesCount}',
                     ),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: const Icon(AppIcons.chevronRight),
                     onTap: () => _showCasesFor(l),
                   ),
                 );

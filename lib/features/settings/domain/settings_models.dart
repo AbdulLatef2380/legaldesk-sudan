@@ -69,26 +69,10 @@ class ThemeColorPreset {
   String label(bool isArabic) => isArabic ? labelAr : labelEn;
 
   static const List<ThemeColorPreset> defaults = [
-    ThemeColorPreset(
-      hex: '#14532D',
-      labelAr: 'أخضر قانوني',
-      labelEn: 'Legal Forest',
-    ),
-    ThemeColorPreset(
-      hex: '#1E3A8A',
-      labelAr: 'أزرق قضائي',
-      labelEn: 'Judicial Navy',
-    ),
-    ThemeColorPreset(
-      hex: '#7C2D12',
-      labelAr: 'عنابي كلاسيكي',
-      labelEn: 'Classic Maroon',
-    ),
-    ThemeColorPreset(
-      hex: '#334155',
-      labelAr: 'رمادي رسمي',
-      labelEn: 'Formal Slate',
-    ),
+    ThemeColorPreset(hex: '#334155', labelAr: 'رمادي جرافيت', labelEn: 'Graphite'),
+    ThemeColorPreset(hex: '#1E3A8A', labelAr: 'أزرق قضائي', labelEn: 'Judicial Navy'),
+    ThemeColorPreset(hex: '#1F6F54', labelAr: 'أخضر', labelEn: 'Green'),
+    ThemeColorPreset(hex: '#7C2D12', labelAr: 'عنابي', labelEn: 'Maroon'),
   ];
 }
 
@@ -97,7 +81,7 @@ class AppSettingsModel {
   const AppSettingsModel({
     this.language = AppLanguage.arabic,
     this.themePreference = AppThemePreference.system,
-    this.primaryColorHex = '#14532D',
+    this.primaryColorHex = '#334155',
     this.fontFamily = 'Traditional Arabic',
     this.fontScale = 1.0,
     this.compactMode = false,
@@ -136,6 +120,10 @@ class AppSettingsModel {
 
   final String updatedAt;
   final String updatedBy;
+
+  /// الأخضر الافتراضي القديم (المخزَّن في قواعد البيانات السابقة) يصبح جرافيت.
+  static String _accentFrom(String? hex) =>
+      hex == null || hex == '#14532D' ? '#334155' : hex;
 
   static const List<String> supportedFonts = [
     'Traditional Arabic',
@@ -214,7 +202,7 @@ class AppSettingsModel {
         language: AppLanguage.fromCode((r['language_code'] as String?) ?? 'ar'),
         themePreference:
             AppThemePreference.fromCode((r['theme_mode'] as String?) ?? 'system'),
-        primaryColorHex: (r['primary_color_hex'] as String?) ?? '#14532D',
+        primaryColorHex: _accentFrom(r['primary_color_hex'] as String?),
         fontFamily: (r['font_family'] as String?) ?? 'Traditional Arabic',
         fontScale: (r['font_scale'] as num?)?.toDouble() ?? 1.0,
         compactMode: ((r['compact_mode'] as int?) ?? 0) == 1,

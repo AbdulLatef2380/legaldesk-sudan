@@ -9,7 +9,7 @@ import '../storage/vault.dart';
 class VaultDb extends GeneratedDatabase {
   VaultDb(super.e, this.schemaVersion);
 
-  static const int currentSchemaVersion = 24;
+  static const int currentSchemaVersion = 25;
 
   @override
   final int schemaVersion;
@@ -1048,6 +1048,15 @@ CREATE TABLE user_delegated_permissions(
   ];
 
   /// v23: رمز خاص لكل مستخدم محلي (Argon2id) مع عداد المحاولات الفاشلة.
+  static const _v25 = '''
+CREATE TABLE matter_access(
+  matter_id INTEGER NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES local_users(user_id) ON DELETE CASCADE,
+  granted_by TEXT NOT NULL,
+  granted_at TEXT NOT NULL,
+  PRIMARY KEY (matter_id, user_id)
+)''';
+
   static const _v24 =
       'ALTER TABLE matters ADD COLUMN responsible_user_id TEXT REFERENCES local_users(user_id)';
 
@@ -1065,6 +1074,84 @@ CREATE TABLE user_pins(
 
   /// المستخدم الذي سجّل دخوله؛ يُنسب إليه كل حدث تدقيق خلال الجلسة.
   String? sessionUserId;
+
+  /// دور المستخدم الحالي (رمز AppRole). يُضبط عند تسجيل الدخول.
+  String? sessionRole;
+
+  /// الأدوار التي ترى ملفات بعينها فقط (عزل ملفات المحامين).
+  bool get _scoped =>
+      sessionUserId != null &&
+      const {'lawyer', 'assistant', 'viewer', 'archivist'}.contains(sessionRole);
+
+  String get _uid => "'${sessionUserId!.replaceAll("'", "''")}'";
+
+  /// شرط SQL للملف المرئي؛ [a] اسم جدول matters أو اختصاره.
+  /// الملفات القديمة بلا مسؤول تبقى مرئية للمحامين فقط حتى تُسند.
+  String matterScope(String a) => !_scoped
+      ? '1'
+      : '($a.responsible_user_id = $_uid OR $a.id IN '
+          '(SELECT matter_id FROM matter_access WHERE user_id = $_uid)'
+          '${sessionRole == 'lawyer' ? ' OR $a.responsible_user_id IS NULL' : ''})';
+
+  String caseScope(String a) => !_scoped
+      ? '1'
+      : '($a.matter_id IN (SELECT sm.id FROM matters sm WHERE ${matterScope('sm')})'
+          '${sessionRole == 'lawyer' ? ' OR $a.matter_id IS NULL' : ''})';
+
+  /// المحامي يرى كل العملاء (لازم لفحص تعارض المصالح)؛ غيره عملاء ملفاته.
+  String clientScope(String a) => !_scoped || sessionRole == 'lawyer'
+      ? '1'
+      : '$a.client_id IN (SELECT sm.client_id FROM matters sm '
+          'WHERE sm.client_id IS NOT NULL AND ${matterScope('sm')})';
+
+  /// يُخفي المستند المربوط بملف أو دعوى خارج النطاق؛
+  /// والقارئ لا يرى غير المربوط بملف.
+  String documentScope(String a) {
+    if (!_scoped) return '1';
+    final hidden = 'NOT EXISTS (SELECT 1 FROM document_links dl WHERE '
+        'dl.document_id = $a.document_id AND ('
+        "(dl.entity_type = 'matter' AND CAST(dl.entity_id AS INTEGER) NOT IN "
+        "(SELECT sm.id FROM matters sm WHERE ${matterScope('sm')})) OR "
+        "(dl.entity_type IN ('case', 'court_case') AND dl.entity_id NOT IN "
+        "(SELECT sc.case_id FROM court_cases sc WHERE ${caseScope('sc')}))))";
+    if (sessionRole != 'viewer') return hidden;
+    return '($hidden AND EXISTS (SELECT 1 FROM document_links vl WHERE '
+        'vl.document_id = $a.document_id))';
+  }
+
+  /// المهمة المرئية: المسندة للمستخدم، أو المرتبطة بملف/دعوى/جلسة ضمن نطاقه،
+  /// وغير المرتبطة بشيء (لغير القارئ). [a] اسم جدول tasks أو اختصاره.
+  String taskScope(String a) {
+    if (!_scoped) return '1';
+    final cases = "SELECT sc.case_id FROM court_cases sc WHERE ${caseScope('sc')}";
+    return '($a.assigned_to = $_uid'
+        '${sessionRole == 'viewer' ? '' : ' OR $a.linked_entity_id IS NULL'}'
+        " OR ($a.linked_entity_type = 'matter' AND CAST($a.linked_entity_id AS INTEGER) IN "
+        "(SELECT sm.id FROM matters sm WHERE ${matterScope('sm')}))"
+        " OR ($a.linked_entity_type IN ('case', 'court_case') AND $a.linked_entity_id IN ($cases))"
+        " OR ($a.linked_entity_type = 'hearing' AND $a.linked_entity_id IN "
+        '(SELECT sh.hearing_id FROM hearings sh WHERE sh.case_id IN ($cases))))';
+  }
+
+  /// سجلات المالية (اتفاق/دفعة/مصروف): تتبع الملف، وإلا الدعوى.
+  /// غير المربوط بأيّ منهما يتبع العميل.
+  String financeScope(String a) => !_scoped
+      ? '1'
+      : '(CASE WHEN $a.matter_id IS NOT NULL THEN $a.matter_id IN '
+          "(SELECT sm.id FROM matters sm WHERE ${matterScope('sm')}) "
+          'WHEN $a.case_id IS NOT NULL THEN $a.case_id IN '
+          "(SELECT sc.case_id FROM court_cases sc WHERE ${caseScope('sc')}) "
+          'ELSE $a.client_id IN (SELECT fc.client_id FROM clients fc '
+          "WHERE ${clientScope('fc')}) END)";
+
+  /// الإيصال يتبع دفعته.
+  String receiptScope(String a) => !_scoped
+      ? '1'
+      : '$a.payment_id IN (SELECT sp.payment_id FROM fee_payments sp '
+          "WHERE ${financeScope('sp')})";
+
+  /// المستخدم المعزول يرى في «آخر النشاط» أفعاله هو فقط.
+  String auditScope(String a) => !_scoped ? '1' : '$a.actor_id = $_uid';
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1177,6 +1264,7 @@ CREATE TABLE user_pins(
             }
           }
           if (schemaVersion >= 24) await customStatement(_v24);
+          if (schemaVersion >= 25) await customStatement(_v25);
         },
         onUpgrade: (m, from, to) async {
           if (from < 2 && to >= 2) {
@@ -1288,6 +1376,7 @@ CREATE TABLE user_pins(
             }
           }
           if (from < 24 && to >= 24) await customStatement(_v24);
+          if (from < 25 && to >= 25) await customStatement(_v25);
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

@@ -143,7 +143,7 @@ class DocumentArchiveRepository {
     bool? onlyOriginals,
     String? expiringBeforeDate,
   }) async {
-    final clauses = <String>['d.deleted_at IS NULL'];
+    final clauses = <String>['d.deleted_at IS NULL', _db.documentScope('d')];
     final vars = <Variable<Object>>[];
 
     if (primaryCategory != null) {
@@ -206,7 +206,7 @@ class DocumentArchiveRepository {
           'SELECT m.primary_category, COUNT(*) AS c '
           'FROM document_archive_metadata m '
           'JOIN documents d ON d.document_id = m.document_id '
-          'WHERE d.deleted_at IS NULL '
+          "WHERE d.deleted_at IS NULL AND ${_db.documentScope('d')} "
           'GROUP BY m.primary_category',
         )
         .get();

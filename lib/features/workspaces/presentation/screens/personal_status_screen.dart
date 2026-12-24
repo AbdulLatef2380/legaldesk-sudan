@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -48,7 +52,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('إضافة قضية أحوال شخصية'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<PersonalStatusSubCategory>(
@@ -145,7 +149,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
       appBar: AppBar(title: const Text('قضايا الأحوال الشخصية')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateDialog,
-        icon: const Icon(Icons.add),
+        icon: const Icon(AppIcons.add),
         label: const Text('قضية أحوال شخصية'),
       ),
       body: Column(
@@ -201,9 +205,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
                 }
                 final items = snap.data ?? const <PersonalStatusRecordView>[];
                 if (items.isEmpty) {
-                  return const Center(
-                    child: Text('لا توجد قضايا أحوال شخصية مطابقة بعد.'),
-                  );
+                  return const EmptyState(art: Art.caseFile, area: Area.work, title: 'لا توجد قضايا أحوال شخصية مطابقة بعد.');
                 }
                 return ListView.builder(
                   itemCount: items.length,
@@ -225,7 +227,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
                         vertical: 4,
                       ),
                       child: ListTile(
-                        leading: const Icon(Icons.family_restroom),
+                        leading: const Icon(AppIcons.familyRestroom),
                         title: Text(r.subject),
                         subtitle: Text(details),
                       ),

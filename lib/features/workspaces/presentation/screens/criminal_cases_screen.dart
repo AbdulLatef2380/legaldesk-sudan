@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -94,7 +98,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('إضافة قضية جنائية'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<CriminalSubCategory>(
@@ -188,7 +192,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
-              child: Column(
+              child: Column(spacing: 12, 
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -285,14 +289,14 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
         actions: [
           IconButton(
             tooltip: 'معجم المصطلحات الإجرائية',
-            icon: const Icon(Icons.menu_book_outlined),
+            icon: const Icon(AppIcons.menuBookOutlined),
             onPressed: _showGlossaryDialog,
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateDialog,
-        icon: const Icon(Icons.add),
+        icon: const Icon(AppIcons.add),
         label: const Text('قضية جنائية'),
       ),
       body: Column(
@@ -341,9 +345,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
                 }
                 final items = snap.data ?? const <CriminalCaseRecordView>[];
                 if (items.isEmpty) {
-                  return const Center(
-                    child: Text('لا توجد قضايا جنائية مطابقة بعد.'),
-                  );
+                  return const EmptyState(art: Art.caseFile, area: Area.work, title: 'لا توجد قضايا جنائية مطابقة بعد.');
                 }
                 return ListView.builder(
                   itemCount: items.length,
@@ -365,12 +367,12 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
                         vertical: 4,
                       ),
                       child: ListTile(
-                        leading: const Icon(Icons.shield_outlined),
+                        leading: const Icon(AppIcons.shieldOutlined),
                         title: Text(r.subject),
                         subtitle: Text(details),
                         trailing: IconButton(
                           tooltip: 'الخط الزمني الإجرائي',
-                          icon: const Icon(Icons.timeline),
+                          icon: const Icon(AppIcons.timeline),
                           onPressed: () => _openTimelineDialog(r),
                         ),
                       ),

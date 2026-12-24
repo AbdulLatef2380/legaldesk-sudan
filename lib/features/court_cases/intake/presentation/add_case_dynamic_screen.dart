@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../data/case_intake_repository.dart';
@@ -199,12 +200,12 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
           actions: [
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(Icons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 18),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
             FilledButton.icon(
               onPressed: _saving ? null : _submit,
-              icon: const Icon(Icons.save_outlined, size: 18),
+              icon: const Icon(AppIcons.saveOutlined, size: 18),
               label: Text(_t('حفظ القضية', 'Save Case')),
             ),
             const SizedBox(width: 8),
@@ -230,7 +231,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
   Widget _buildClassificationCard() => Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(
+          child: Column(spacing: 12, 
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -318,7 +319,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
   Widget _buildPartiesCard() => Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(
+          child: Column(spacing: 12, 
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -394,7 +395,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
               if (widget.loadDocuments != null) ...[
                 OutlinedButton.icon(
                   onPressed: _pickDocuments,
-                  icon: const Icon(Icons.attach_file),
+                  icon: const Icon(AppIcons.attachFile),
                   label: Text(_t('إرفاق مستندات من الخزينة', 'Attach documents')),
                 ),
                 Wrap(
@@ -432,7 +433,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
   Widget _buildConditionalFieldsCard(List<DynamicFieldDescriptor> fields) => Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(
+          child: Column(spacing: 12, 
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(

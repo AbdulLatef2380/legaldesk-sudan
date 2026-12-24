@@ -18,6 +18,11 @@ flutter:
   assets:
     - assets/tessdata/
     - assets/fonts/
+    - assets/icons/Phosphor-LICENSE.txt
+  fonts:
+    - family: AppPhosphor
+      fonts:
+        - asset: assets/icons/AppPhosphor.ttf
 hooks:
   user_defines:
     sqlite3:

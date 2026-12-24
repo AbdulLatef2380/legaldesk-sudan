@@ -124,7 +124,7 @@ void main() {
 
     // التأكد من شمول جداول المرحلة 3 في النسخة الاحتياطية v4.
     final backup = await createBackup(courtSession, db, 'backup-pass-v4');
-    expect(backup.manifest.schemaVersion, 4);
+    expect(backup.manifest.schemaVersion, VaultDb.currentSchemaVersion);
     expect(backup.manifest.recordCounts['hearing_minutes'], 2);
     expect(backup.manifest.recordCounts['evidence_items'], 1);
     expect(backup.manifest.recordCounts['evidence_custody_events'], 2);

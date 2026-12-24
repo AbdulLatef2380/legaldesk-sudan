@@ -1,3 +1,8 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -59,17 +64,21 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
       builder: (d) => AlertDialog(
         title: const Text('جدولة جلسة جديدة'),
         content: SingleChildScrollView(
-          child: Column(
+          child: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: dateCtrl,
+                readOnly: true,
+                onTap: () => _pickDate(dateCtrl),
                 decoration: const InputDecoration(
                   labelText: 'تاريخ الجلسة (YYYY-MM-DD)',
                 ),
               ),
               TextField(
                 controller: timeCtrl,
+                readOnly: true,
+                onTap: () => _pickTime(timeCtrl),
                 decoration: const InputDecoration(
                   labelText: 'وقت الجلسة (HH:MM)',
                 ),
@@ -141,7 +150,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('تحديث نتيجة الجلسة'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
@@ -169,6 +178,8 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
                 ),
                 TextField(
                   controller: nextDateCtrl,
+                readOnly: true,
+                onTap: () => _pickDate(nextDateCtrl),
                   decoration: const InputDecoration(
                     labelText: 'الموعد القادم (اختياري)',
                   ),
@@ -192,25 +203,37 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
 
     if (ok != true) return;
     try {
-      await _repo.recordHearingOutcome(
+      final nextId = await _repo.recordHearingOutcome(
         hearingId: h.hearingId,
         attendanceStatus: status,
         proceedingsSummary: summaryCtrl.text,
         adjournmentReason: adjournCtrl.text,
         nextHearingDate: nextDateCtrl.text,
       );
+      var note = 'تم تحديث نتيجة الجلسة والسجل الزمني.';
+      if (nextId != null) {
+        final ok = await _scheduleReminder(
+            nextId, nextDateCtrl.text.trim(), '', const Duration(hours: 24));
+        note = ok
+            ? 'أُنشئت الجلسة القادمة مع تذكير قبلها بيوم.'
+            : 'أُنشئت الجلسة القادمة دون تذكير؛ أضفه يدوياً.';
+      }
       _selectCase(h.caseId);
-      _showMsg('تم تحديث نتيجة الجلسة والسجل الزمني.');
+      _showMsg(note);
     } on AppError catch (e) {
       _showMsg(e.messageAr);
     }
   }
 
   Future<void> _openRescheduleDialog(DetailedHearingRecord h) async {
-    final date = await askDialog(context, 'التاريخ الجديد (YYYY-MM-DD)');
-    if (date == null || !mounted) return;
-    final time = await askDialog(context, 'الوقت الجديد (HH:MM) — اختياري');
-    if (time == null || !mounted) return;
+    final dateCtrl = TextEditingController();
+    final timeCtrl = TextEditingController();
+    await _pickDate(dateCtrl);
+    if (dateCtrl.text.isEmpty || !mounted) return;
+    await _pickTime(timeCtrl); // الإلغاء يعني دون ساعة محددة
+    if (!mounted) return;
+    final date = dateCtrl.text;
+    final time = timeCtrl.text;
     final reason = await askDialog(context, 'سبب تغيير الموعد');
     if (reason == null) return;
     try {
@@ -221,10 +244,16 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
         reason: reason,
       );
       final cancelled = await _reminders.cancelForHearing(h.hearingId);
+      var note = 'تغير موعد الجلسة وحُفظ الموعد السابق في السجل.';
+      if (cancelled > 0) {
+        final ok = await _scheduleReminder(
+            h.hearingId, date, time, const Duration(hours: 24));
+        note = ok
+            ? 'تغير الموعد ونُقل التذكير إلى ما قبل الموعد الجديد بيوم.'
+            : 'تغير الموعد وأُلغي التذكير القديم، وتعذر إنشاء بديل. أضفه يدوياً.';
+      }
       _selectCase(h.caseId);
-      _showMsg(cancelled > 0
-          ? 'تغير الموعد وأُلغي تذكيره القديم. أضف تذكيراً جديداً.'
-          : 'تغير موعد الجلسة وحُفظ الموعد السابق في السجل.');
+      _showMsg(note);
     } on AppError catch (e) {
       _showMsg(e.messageAr);
     }
@@ -243,23 +272,53 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
       (await askDialog(context, 'التنبيه قبل الجلسة بكم ساعة؟ (مثال: 24)') ?? '').trim(),
     );
     if (hours == null || hours < 0) return;
-    final fireAt = at.subtract(Duration(hours: hours)).toUtc();
+    final ok = await _scheduleReminder(
+        h.hearingId, h.hearingDate.split('T').first, time, Duration(hours: hours));
+    _showMsg(ok
+        ? 'جُدول تذكير الجلسة.'
+        : 'تعذرت الجدولة: تأكد أن وقت التذكير في المستقبل وأن لديك الصلاحية.');
+  }
+
+  /// [date] و[time] بالتوقيت المحلي؛ دون ساعة يُفترض 08:00.
+  Future<bool> _scheduleReminder(
+      String hearingId, String date, String time, Duration before) async {
+    final at =
+        DateTime.tryParse('$date ${time.isEmpty ? '08:00' : time.padLeft(5, '0')}');
+    if (at == null) return false;
+    final fireAt = at.subtract(before).toUtc();
+    if (!fireAt.isAfter(DateTime.now().toUtc())) return false;
     try {
-      if (!fireAt.isAfter(DateTime.now().toUtc())) {
-        throw const ValidationError('وقت التذكير يجب أن يكون في المستقبل.');
-      }
       final taskId = await CaseRepository(widget.open.db, _guard).addTask(
-        title: 'تذكير بجلسة ${h.hearingDate}',
+        title: 'تذكير بجلسة $date',
         dueAtUtc: fireAt.toIso8601String(),
         linkedEntityType: 'hearing',
-        linkedEntityId: h.hearingId,
+        linkedEntityId: hearingId,
       );
-      final res = await _reminders.schedule(taskId: taskId, fireAtUtc: fireAt);
-      _showMsg(res.exact ? 'جُدول تذكير الجلسة.' : 'جُدول تذكير تقريبي (إذن المنبه الدقيق غير مفعل).');
-    } on AppError catch (e) {
-      _showMsg(e.messageAr);
+      await _reminders.schedule(taskId: taskId, fireAtUtc: fireAt);
+      return true;
     } catch (_) {
-      _showMsg('تعذرت جدولة التذكير.');
+      return false;
+    }
+  }
+
+  Future<void> _pickDate(TextEditingController c) async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(c.text) ?? now,
+      firstDate: DateTime(1990),
+      lastDate: DateTime(now.year + 10),
+    );
+    if (d != null) c.text = d.toIso8601String().substring(0, 10);
+  }
+
+  Future<void> _pickTime(TextEditingController c) async {
+    final v = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (v != null) {
+      c.text = '${v.hour.toString().padLeft(2, '0')}:${v.minute.toString().padLeft(2, '0')}';
     }
   }
 
@@ -268,7 +327,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: PaneAppBar(
           title: const Text('الجلسات والسجل الزمني'),
           bottom: const TabBar(
             tabs: [
@@ -281,7 +340,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
             ? null
             : FloatingActionButton.extended(
                 onPressed: _openScheduleDialog,
-                icon: const Icon(Icons.event_available),
+                icon: const Icon(AppIcons.eventAvailable),
                 label: const Text('جلسة جديدة'),
               ),
         body: FutureBuilder<List<Map<String, Object?>>>(
@@ -316,16 +375,14 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
                   child: TabBarView(
                     children: [
                       _hearingsFuture == null
-                          ? const Center(child: Text('اختر قضية لعرض الجلسات.'))
+                          ? const EmptyState(art: Art.calendar, area: Area.work, title: 'اختر قضية لعرض الجلسات.', hint: 'اختر القضية من القائمة أعلى الشاشة.')
                           : FutureBuilder<List<DetailedHearingRecord>>(
                               future: _hearingsFuture,
                               builder: (_, hSnap) {
                                 final list = hSnap.data ??
                                     const <DetailedHearingRecord>[];
                                 if (list.isEmpty) {
-                                  return const Center(
-                                    child: Text('لا توجد جلسات مجدولة بعد.'),
-                                  );
+                                  return const EmptyState(art: Art.calendar, area: Area.work, title: 'لا توجد جلسات مجدولة بعد.', hint: 'أضف موعداً من زر «جلسة جديدة».');
                                 }
                                 return ListView.builder(
                                   itemCount: list.length,
@@ -337,7 +394,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
                                         vertical: 4,
                                       ),
                                       child: ListTile(
-                                        leading: const Icon(Icons.event_note),
+                                        leading: const Icon(AppIcons.eventNote),
                                         title: Text(
                                           '${h.hearingDate} ${h.hearingTime ?? ''} — ${h.purpose ?? 'جلسة'}',
                                         ),
@@ -384,8 +441,8 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
                                     return ListTile(
                                       leading: Icon(
                                         e.sourceType == 'hearing'
-                                            ? Icons.event
-                                            : Icons.history,
+                                            ? AppIcons.event
+                                            : AppIcons.history,
                                       ),
                                       title: Text(e.details),
                                       subtitle: Text(e.occurredAt),

@@ -1,3 +1,11 @@
+import 'package:legaldesk/features/reminders/domain/reminder_models.dart';
+import 'package:legaldesk/features/court_cases/detail/presentation/case_detail_parts.dart';
+import 'package:legaldesk/features/court_cases/case_labels.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/format/display_format.dart';
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import '../../../court_registry/presentation/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -135,27 +143,38 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                 ),
               TextButton.icon(
                 onPressed: () => setState(() => _isArabic = !_isArabic),
-                icon: const Icon(Icons.language, size: 18),
+                icon: const Icon(AppIcons.language, size: 18),
                 label: Text(_isArabic ? 'EN' : 'عربي'),
               ),
               IconButton(
                 tooltip: _t('تحديث', 'Refresh'),
                 onPressed: _reload,
-                icon: const Icon(Icons.refresh),
+                icon: const Icon(AppIcons.refresh),
               ),
             ],
-            bottom: TabBar(
-              isScrollable: true,
-              tabs: [
-                Tab(text: _t('الملخص', 'Summary')),
-                Tab(text: _t('الأطراف', 'Parties')),
-                Tab(text: _t('الجلسات', 'Hearings')),
-                Tab(text: _t('المستندات', 'Documents')),
-                if (hasEvidence) Tab(text: _t('الأدلة', 'Evidence')),
-                if (hasJudgments) Tab(text: _t('الأحكام والقرارات', 'Judgments')),
-                Tab(text: _t('التذكيرات', 'Reminders')),
-                Tab(text: _t('السجل', 'Audit Log')),
-              ],
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(kTextTabBarHeight),
+              child: FutureBuilder<CaseDetailBundle>(
+                future: _future,
+                builder: (context, s) {
+                  String n(String label, int? count) =>
+                      count == null || count == 0 ? label : '$label ($count)';
+                  final d = s.data;
+                  return TabBar(
+                    isScrollable: true,
+                    tabs: [
+                      Tab(text: _t('الملخص', 'Summary')),
+                      Tab(text: n(_t('الأطراف', 'Parties'), d?.parties.length)),
+                      Tab(text: n(_t('الجلسات', 'Hearings'), d?.hearings.length)),
+                      Tab(text: n(_t('المستندات', 'Documents'), d?.documents.length)),
+                      if (hasEvidence) Tab(text: _t('الأدلة', 'Evidence')),
+                      if (hasJudgments) Tab(text: _t('الأحكام والقرارات', 'Judgments')),
+                      Tab(text: n(_t('التذكيرات', 'Reminders'), d?.reminders.length)),
+                      Tab(text: _t('السجل', 'Audit Log')),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
           body: FutureBuilder<CaseDetailBundle>(
@@ -172,7 +191,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                 );
               }
               final d = snap.data!;
-              return TabBarView(
+              final tabs = TabBarView(
                 children: [
                   _buildSummaryTab(d),
                   _buildPartiesTab(d.parties),
@@ -184,6 +203,15 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                   _buildAuditTab(d.auditLog),
                 ],
               );
+              return LayoutBuilder(
+                builder: (context, box) => Column(
+                  children: [
+                    // يُطوى الرأس عندما لا يتسع الارتفاع (الوضع الأفقي).
+                    if (box.maxHeight >= 460) CaseHeader(bundle: d, arabic: _isArabic),
+                    Expanded(child: tabs),
+                  ],
+                ),
+              );
             },
           ),
         ),
@@ -191,34 +219,41 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     );
   }
 
-  Widget _buildSummaryTab(CaseDetailBundle d) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _kv(_t('الموضوع', 'Subject'), d.subject ?? '-'),
-                  _kv(_t('رقم القضية', 'Case No.'), d.caseNumber ?? '-'),
-                  _kv(_t('النوع / الاختصاص', 'Domain'), d.domainCode),
-                  _kv(_t('الحالة', 'Status'), d.statusCode),
-                  _kv(_t('المحكمة', 'Court'), d.courtName ?? '-'),
-                  _kv(_t('تاريخ القيد', 'Filing Date'), d.filingDate ?? '-'),
-                  _kv(_t('المسار الإجرائي', 'Track'), d.proceduralTrack ?? '-'),
-                  if (d.notesRaw != null && d.notesRaw!.isNotEmpty)
-                    _kv(_t('البيانات والملاحظات', 'Notes & Metadata'), d.notesRaw!),
-                ],
-              ),
+  Widget _buildSummaryTab(CaseDetailBundle d) {
+    final extra = caseNoteFields(d.notesRaw, _isArabic);
+    Widget section(String title, List<(String, String)> fields) => Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                for (final (label, value) in fields) DetailField(label, value),
+              ],
             ),
           ),
-        ],
-      );
+        );
+    return ListView(
+      padding: const EdgeInsets.all(10),
+      children: [
+        section(_t('القيد', 'Filing'), [
+          (_t('المحكمة', 'Court'), d.courtName ?? _t('غير محددة', 'Not set')),
+          (
+            _t('تاريخ القيد', 'Filing date'),
+            d.filingDate == null ? _t('غير محدد', 'Not set') : formatWhen(d.filingDate!),
+          ),
+          if (d.proceduralTrack != null)
+            (_t('المسار الإجرائي', 'Track'), d.proceduralTrack!),
+        ]),
+        if (extra.isNotEmpty) section(_t('تفاصيل الدعوى', 'Case details'), extra),
+      ],
+    );
+  }
 
   Widget _buildPartiesTab(List<CasePartyDetail> items) {
     if (items.isEmpty) {
-      return _empty(_t('لا توجد أطراف مسجلة.', 'No parties recorded.'));
+      return _empty(_t('لا توجد أطراف مسجلة.', 'No parties recorded.'), art: Art.people);
     }
     return ListView.builder(
       padding: const EdgeInsets.all(12),
@@ -227,10 +262,14 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
         final p = items[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.person_outline),
+            leading: const Icon(AppIcons.personOutline),
             title: Text(p.displayName),
             subtitle: Text(
-              '${p.partyRole}${p.representedBy == null ? "" : " • ${p.representedBy}"}',
+              [
+                partyRoleLabel(p.partyRole, _isArabic),
+                if (p.representedBy != null)
+                  '${_t('يمثله', 'Represented by')} ${p.representedBy}',
+              ].join(_t('، ', ', ')),
             ),
           ),
         );
@@ -240,7 +279,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
 
   Widget _buildHearingsTab(List<CaseHearingDetail> items) {
     if (items.isEmpty) {
-      return _empty(_t('لا توجد جلسات مجدولة.', 'No hearings scheduled.'));
+      return _empty(_t('لا توجد جلسات مجدولة.', 'No hearings scheduled.'), art: Art.calendar);
     }
     return ListView.builder(
       padding: const EdgeInsets.all(12),
@@ -249,11 +288,13 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
         final h = items[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.gavel_outlined),
-            title: Text('${h.hearingType} — ${h.scheduledAt}'),
-            subtitle: Text(
-              '${h.status}${h.resultCode == null ? "" : " • ${h.resultCode}"}',
-            ),
+            leading: const Icon(AppIcons.gavelOutlined),
+            title: Text(formatWhen(h.scheduledAt)),
+            subtitle: Text([
+              h.hearingType,
+              hearingStatusLabel(h.status, _isArabic),
+              if (h.resultCode != null) h.resultCode!,
+            ].join(_t('، ', ', '))),
           ),
         );
       },
@@ -274,12 +315,12 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
             children: [
               FilledButton.icon(
                 onPressed: () => _importToCase(docs),
-                icon: const Icon(Icons.upload_file),
+                icon: const Icon(AppIcons.uploadFile),
                 label: Text(_t('استيراد وإرفاق', 'Import & attach')),
               ),
               OutlinedButton.icon(
                 onPressed: () => _linkExisting(docs, links, items),
-                icon: const Icon(Icons.link),
+                icon: const Icon(AppIcons.link),
                 label: Text(_t('ربط مستند موجود', 'Link existing')),
               ),
             ],
@@ -339,7 +380,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
 
   Widget _buildDocumentsTab(List<CaseDocumentDetail> items) {
     if (items.isEmpty) {
-      return _empty(_t('لا توجد مستندات مرتبطة.', 'No linked documents.'));
+      return _empty(_t('لا توجد مستندات مرتبطة.', 'No linked documents.'), art: Art.document, area: Area.docs);
     }
     return ListView.builder(
       padding: const EdgeInsets.all(12),
@@ -348,9 +389,12 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
         final doc = items[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.description_outlined),
+            leading: const Icon(AppIcons.descriptionOutlined),
             title: Text(doc.originalName),
-            subtitle: Text('${doc.mimeType} • ${doc.sizeBytes} B'),
+            subtitle: Text(
+              '${fileKindLabel(doc.mimeType, arabic: _isArabic)}${_t('، ', ', ')}'
+              '${formatBytes(doc.sizeBytes, arabic: _isArabic)}',
+            ),
           ),
         );
       },
@@ -359,7 +403,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
 
   Widget _buildRemindersTab(List<CaseReminderDetail> items) {
     if (items.isEmpty) {
-      return _empty(_t('لا توجد تذكيرات مرتبطة.', 'No linked reminders.'));
+      return _empty(_t('لا توجد تذكيرات مرتبطة.', 'No linked reminders.'), art: Art.bell);
     }
     return ListView.builder(
       padding: const EdgeInsets.all(12),
@@ -368,9 +412,13 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
         final r = items[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.alarm_outlined),
+            leading: const Icon(AppIcons.alarmOutlined),
             title: Text(r.taskTitle),
-            subtitle: Text('${r.reminderType} • ${r.fireAt}'),
+            subtitle: Text([
+              if (_isArabic) ReminderType.fromCode(r.reminderType).labelAr,
+              formatWhen(r.fireAt),
+              if (!r.enabled) _t('موقوف', 'Off'),
+            ].join(_t('، ', ', '))),
           ),
         );
       },
@@ -379,7 +427,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
 
   Widget _buildAuditTab(List<CaseAuditDetail> items) {
     if (items.isEmpty) {
-      return _empty(_t('لا توجد عمليات مسجلة.', 'No audit entries yet.'));
+      return _empty(_t('لا توجد عمليات مسجلة.', 'No audit entries yet.'), art: Art.ledger, area: Area.system);
     }
     return ListView.builder(
       padding: const EdgeInsets.all(12),
@@ -388,9 +436,9 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
         final a = items[i];
         return Card(
           child: ListTile(
-            leading: const Icon(Icons.history),
-            title: Text(a.action),
-            subtitle: Text('${a.actorId} • ${a.at}'),
+            leading: const Icon(AppIcons.history),
+            title: Text(auditActionLabel(a.action, _isArabic)),
+            subtitle: Text('${formatWhen(a.at)}${_t('، ', ', ')}${a.actorId}'),
           ),
         );
       },
@@ -420,7 +468,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
         builder: (_, setModalState) => AlertDialog(
           title: Text(_t('تسجيل دليل جديد', 'Register new evidence')),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<EvidenceCategory>(
@@ -583,7 +631,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
       builder: (d) => AlertDialog(
         title: Text(_t('نقل حيازة الدليل', 'Transfer evidence custody')),
         content: SingleChildScrollView(
-          child: Column(
+          child: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: fromCtrl, decoration: InputDecoration(labelText: _t('من', 'From'))),
@@ -636,7 +684,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
       builder: (d) => AlertDialog(
         title: Text(_t('تسجيل اعتراض على الدليل', 'Record objection')),
         content: SingleChildScrollView(
-          child: Column(
+          child: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: raisedByCtrl, decoration: InputDecoration(labelText: _t('مقدم الاعتراض', 'Raised by'))),
@@ -691,7 +739,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
             }
             final list = snap.data ?? const <EvidenceProvenanceRecord>[];
             if (list.isEmpty) {
-              return _empty(_t('لا توجد أدلة مسجلة بعد لهذه الدعوى.', 'No evidence registered yet.'));
+              return _empty(_t('لا توجد أدلة مسجلة بعد لهذه الدعوى.', 'No evidence registered yet.'), art: Art.caseFile);
             }
             return ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
@@ -700,7 +748,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                 final e = list[i];
                 return Card(
                   child: ListTile(
-                    leading: const Icon(Icons.fact_check_outlined),
+                    leading: const Icon(AppIcons.factCheckOutlined),
                     title: Text('${e.evidenceCode ?? e.evidenceId} — ${e.category.labelAr}'),
                     subtitle: Text(
                       '${e.description}\n${e.originalOrCopy.labelAr} • ${e.custodyStatus}',
@@ -719,7 +767,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
           child: FloatingActionButton.extended(
             heroTag: 'add_evidence',
             onPressed: _registerEvidenceDialog,
-            icon: const Icon(Icons.add),
+            icon: const Icon(AppIcons.add),
             label: Text(_t('دليل جديد', 'New evidence')),
           ),
         ),
@@ -747,7 +795,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
         builder: (_, setModalState) => AlertDialog(
           title: Text(_t('مسودة حكم/قرار/أمر جديدة', 'New draft decision')),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<JudicialDecisionKind>(
@@ -871,7 +919,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
       builder: (d) => AlertDialog(
         title: Text(_t('تسجيل طعن/استئناف', 'Record appeal')),
         content: SingleChildScrollView(
-          child: Column(
+          child: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: appellantCtrl, decoration: InputDecoration(labelText: _t('الطاعن', 'Appellant'))),
@@ -924,7 +972,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
       builder: (d) => StatefulBuilder(
         builder: (_, setModalState) => AlertDialog(
           title: Text(_t('تحديث حالة التنفيذ', 'Update execution status')),
-          content: Column(
+          content: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<JudgmentExecutionStatus>(
@@ -1069,14 +1117,14 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                     );
                   }
                   if (list.isEmpty) {
-                    return _empty(_t('لا توجد مسودات حالياً.', 'No drafts.'));
+                    return _note(_t('لا توجد مسودات حالياً.', 'No drafts.'));
                   }
                   return Column(
                     children: [
                       for (final j in list)
                         Card(
                           child: ListTile(
-                            leading: const Icon(Icons.edit_note_outlined),
+                            leading: const Icon(AppIcons.editNoteOutlined),
                             title: Text('${j.decisionKind.labelAr} — ${j.title}'),
                             subtitle: Text('${j.registryNo} • v${j.versionNo}'),
                             trailing: FilledButton(
@@ -1104,20 +1152,20 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                 }
                 if (snap.hasError) {
                   final err = snap.error;
-                  return _empty(
+                  return _note(
                     err is AppError ? err.messageAr : _t('تعذر التحميل.', 'Failed to load.'),
                   );
                 }
                 final list = snap.data ?? const <CourtJudgmentRecord>[];
                 if (list.isEmpty) {
-                  return _empty(_t('لا توجد أحكام أو قرارات معتمدة بعد.', 'No approved decisions yet.'));
+                  return _note(_t('لا توجد أحكام أو قرارات معتمدة بعد.', 'No approved decisions yet.'));
                 }
                 return Column(
                   children: [
                     for (final j in list)
                       Card(
                         child: ListTile(
-                          leading: const Icon(Icons.verified_outlined),
+                          leading: const Icon(AppIcons.verifiedOutlined),
                           title: Text('${j.decisionKind.labelAr} — ${j.title}'),
                           subtitle: Text(
                             '${j.caseOutcome.labelAr} • ${j.appealStatus.labelAr} • ${j.executionStatus.labelAr}',
@@ -1138,7 +1186,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
             child: FloatingActionButton.extended(
               heroTag: 'add_judgment_draft',
               onPressed: _draftJudgmentDialog,
-              icon: const Icon(Icons.add),
+              icon: const Icon(AppIcons.add),
               label: Text(_t('مسودة جديدة', 'New draft')),
             ),
           ),
@@ -1146,24 +1194,11 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     );
   }
 
-  Widget _kv(String k, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 130,
-              child: Text(
-                k,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            Expanded(child: Text(v)),
-          ],
-        ),
-      );
+  Widget _empty(String msg, {required Art art, Area area = Area.work}) =>
+      EmptyState(art: art, area: area, title: msg);
 
-  Widget _empty(String msg) => Center(
-        child: Text(msg, style: const TextStyle(color: Colors.grey)),
+  Widget _note(String msg) => Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(msg, style: Theme.of(context).textTheme.bodySmall),
       );
 }

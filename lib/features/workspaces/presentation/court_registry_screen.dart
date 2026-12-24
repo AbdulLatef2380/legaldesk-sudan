@@ -1,3 +1,6 @@
+import '../../vault_tools/more_tools_screen.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
+import '../../document_editor/domain/draft_store.dart';
 import '../../vault_tools/vault_tools.dart';
 import '../../../core/security/session_guard.dart';
 import '../../court_registry/data/court_case_filing_repository.dart';
@@ -82,7 +85,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
   late final CourtRegistryRepository _registryRepo =
       CourtRegistryRepository(widget.open.db, widget.open.session, _guard);
   late final JudgeDocketRepository _docketRepo =
-      JudgeDocketRepository(widget.open.db, _guard);
+      JudgeDocketRepository(widget.open.db, widget.open.session);
   late final CaseDetailRepository _detailRepo =
       CaseDetailRepository(widget.open.db);
   late final CaseRepository _caseRepo = CaseRepository(widget.open.db, _guard);
@@ -199,7 +202,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
           courtActions: (context, bundle) => [
             IconButton(
               tooltip: 'محاضر الجلسات',
-              icon: const Icon(Icons.history_edu_outlined),
+              icon: const Icon(AppIcons.historyEduOutlined),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => HearingMinutesScreen(
                   repository: _minutesRepo,
@@ -212,7 +215,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
             ),
             IconButton(
               tooltip: 'الإعلانات والأرشفة',
-              icon: const Icon(Icons.mark_email_read_outlined),
+              icon: const Icon(AppIcons.markEmailReadOutlined),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => NoticesArchiveScreen(
                   repository: _courtOpsRepo,
@@ -254,7 +257,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
         builder: (_, setModalState) => AlertDialog(
           title: Text(t('قيد قضية جديدة (تجريبي)', 'New local case registration')),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
@@ -341,6 +344,12 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
           if (_guard.can(AppPermission.caseManage) ||
               _guard.can(AppPermission.documentImport))
             searchButton(context, widget.open),
+          IconButton(
+            tooltip: 'أدوات إضافية',
+            icon: const Icon(AppIcons.listAltOutlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => MoreToolsScreen(open: widget.open))),
+          ),
           changePinButton(context, widget.open),
         ],
         vaultName: '${widget.open.meta.name} (تجريبي)',
@@ -362,6 +371,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
                 children: [
                   JudgeDocketScreen(
                     repository: _docketRepo,
+                    guard: _guard,
                     onOpenCase: (caseId) => _openCaseDetail(caseId, isArabic),
                   ),
                   Positioned(
@@ -409,7 +419,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
                           )),
                         ),
                       )),
-                      icon: const Icon(Icons.inventory_2_outlined),
+                      icon: const Icon(AppIcons.inventory2Outlined),
                       label: const Text('القيد والإحصاءات'),
                     ),
                   ),
@@ -420,7 +430,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
                       child: FloatingActionButton.extended(
                         heroTag: 'register_local_case',
                         onPressed: _busy ? null : () => _registerNewCaseDialog(isArabic),
-                        icon: const Icon(Icons.add),
+                        icon: const Icon(AppIcons.add),
                         label: Text(
                           isArabic ? 'قيد قضية جديدة' : 'New case',
                         ),
@@ -434,10 +444,15 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
               return DocumentsSafScreen(open: widget.open);
             case NavDestinationId.reminders:
               return RemindersScreen(open: widget.open);
-            case NavDestinationId.editor:
             case NavDestinationId.ocr:
+              // الاستخراج يبدأ من مستند: من قائمته «استخراج النص (OCR)».
+              return DocumentsSafScreen(open: widget.open);
+            case NavDestinationId.editor:
               return UnifiedOcrEditorScreen(
+                guard: widget.open.guard,
                 onSaveToVault: saveDraftToVault(widget.open),
+                open: widget.open,
+ draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
                 initialDocumentTitle:
                     isArabic ? 'مسودة محضر/حكم تجريبي' : 'Draft Minute / Order',
                 initialAst: DocumentAst(
@@ -509,7 +524,10 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => UnifiedOcrEditorScreen(
+                        guard: widget.open.guard,
                         onSaveToVault: saveDraftToVault(widget.open),
+                        open: widget.open,
+ draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
                         initialDocumentTitle: title,
                         initialAst: ast,
                       ),

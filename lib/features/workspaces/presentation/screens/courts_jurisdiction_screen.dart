@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -45,7 +46,7 @@ class _CourtsJurisdictionScreenState extends State<CourtsJurisdictionScreen> {
       builder: (d) => AlertDialog(
         title: const Text('إضافة محكمة (حسب الهيكل المعتمد)'),
         content: SingleChildScrollView(
-          child: Column(
+          child: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
@@ -113,7 +114,7 @@ class _CourtsJurisdictionScreenState extends State<CourtsJurisdictionScreen> {
       appBar: AppBar(title: const Text('أنواع المحاكم والاختصاص')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateCourtDialog,
-        icon: const Icon(Icons.add),
+        icon: const Icon(AppIcons.add),
         label: const Text('إضافة محكمة'),
       ),
       body: Column(
@@ -156,7 +157,7 @@ class _CourtsJurisdictionScreenState extends State<CourtsJurisdictionScreen> {
                         vertical: 4,
                       ),
                       child: ListTile(
-                        leading: const Icon(Icons.gavel),
+                        leading: const Icon(AppIcons.gavel),
                         title: Text(c.name),
                         subtitle: Text(details),
                         trailing: Switch(

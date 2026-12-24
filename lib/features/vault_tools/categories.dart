@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import '../../core/database/db.dart';
@@ -147,7 +148,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             final name = await widget.ask('اسم التصنيف');
             if (name != null) await _run(() => widget.repository.add(name));
           },
-          child: const Icon(Icons.add),
+          child: const Icon(AppIcons.add),
         ),
         body: FutureBuilder(
           future: _future,
@@ -168,7 +169,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                     children: [
                       IconButton(
                         tooltip: 'دمج في تصنيف آخر',
-                        icon: const Icon(Icons.merge),
+                        icon: const Icon(AppIcons.merge),
                         onPressed: () async {
                           final into = await pickCategory(context, widget.repository);
                           if (into != null) {
@@ -179,7 +180,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                       IconButton(
                         tooltip: c.active ? 'أرشفة' : 'استعادة',
                         icon: Icon(
-                            c.active ? Icons.archive_outlined : Icons.unarchive_outlined),
+                            c.active ? AppIcons.archiveOutlined : AppIcons.unarchiveOutlined),
                         onPressed: () => _run(
                             () => widget.repository.update(c.id, active: !c.active)),
                       ),

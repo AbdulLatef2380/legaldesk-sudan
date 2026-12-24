@@ -112,6 +112,7 @@ Future<SignedInUser?> signInToVault(
     );
   }
   db.sessionUserId = chosen.userId;
+  db.sessionRole = chosen.role.code;
 
   await db.customUpdate(
     'UPDATE local_users SET last_login_at = ? WHERE user_id = ?',

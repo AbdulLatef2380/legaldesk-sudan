@@ -1,3 +1,9 @@
+import '../../../core/permissions/rbac.dart';
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/widgets/pane_app_bar.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../data/judge_docket_repository.dart';
 import '../../documents/presentation/document_extras.dart';
@@ -12,11 +18,13 @@ class JudgeDocketScreen extends StatefulWidget {
   const JudgeDocketScreen({
     super.key,
     required this.repository,
+    required this.guard,
     this.assignedJudgeRef,
     this.onOpenCase,
   });
 
   final JudgeDocketRepository repository;
+  final PermissionGuard guard;
   final String? assignedJudgeRef;
   final ValueChanged<String>? onOpenCase;
 
@@ -112,21 +120,21 @@ class _JudgeDocketScreenState extends State<JudgeDocketScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: PaneAppBar(
           title: const Text('جدول القضايا المسندة للقاضي'),
           actions: [
             IconButton(
               tooltip: 'تصدير CSV',
-              icon: const Icon(Icons.save_alt),
+              icon: const Icon(AppIcons.saveAlt),
               onPressed: () => guarded(context, () async {
                 final filter = _lastFilter;
                 if (filter == null) return;
-                await saveCsv('judge-docket.csv', await widget.repository.exportDocketCsv(filter));
+                await saveCsv(widget.guard, 'judge-docket.csv', await widget.repository.exportDocketCsv(filter));
               }),
             ),
             IconButton(
               tooltip: 'تحديث',
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(AppIcons.refresh),
               onPressed: _load,
             ),
           ],
@@ -285,9 +293,7 @@ class _JudgeDocketScreenState extends State<JudgeDocketScreen> {
       );
     }
     if (_rows.isEmpty) {
-      return const Center(
-        child: Text('لا توجد قضايا مطابقة لمعايير التصفية الحالية.'),
-      );
+      return const EmptyState(art: Art.caseFile, area: Area.work, title: 'لا توجد قضايا مطابقة لمعايير التصفية الحالية.', hint: 'غيّر معايير التصفية لعرض قضايا أخرى.');
     }
     return SingleChildScrollView(
       scrollDirection: Axis.vertical,

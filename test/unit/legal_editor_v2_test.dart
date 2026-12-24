@@ -98,7 +98,7 @@ void main() {
     final ast = samplePetition();
 
     final pdf = DocumentFormatRouter.exportAst(ast, DocumentExportFormat.pdf);
-    expect(utf8.decode(pdf.sublist(0, 8)), '%PDF-1.4');
+    expect(utf8.decode(pdf.sublist(0, 8)), '%PDF-1.5');
 
     final docx = DocumentFormatRouter.exportAst(ast, DocumentExportFormat.docx);
     expect(docx.sublist(0, 4), [0x50, 0x4b, 0x03, 0x04]); // ZIP magic
@@ -111,8 +111,9 @@ void main() {
     expect(rtf, contains(r'\rtlpar'));
     expect(rtf, contains(r'\qj'));
 
-    final csv = utf8.decode(DocumentFormatRouter.exportAst(ast, DocumentExportFormat.csv));
-    expect(csv.startsWith('\uFEFF'), isTrue);
+    final csvBytes = DocumentFormatRouter.exportAst(ast, DocumentExportFormat.csv);
+    final csv = utf8.decode(csvBytes);
+    expect(csvBytes.sublist(0, 3), [0xEF, 0xBB, 0xBF]);
     expect(csv, contains('أصل المطالبة,500000'));
 
     final xlsx = DocumentFormatRouter.exportAst(ast, DocumentExportFormat.xlsx);

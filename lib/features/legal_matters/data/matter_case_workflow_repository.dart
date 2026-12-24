@@ -61,10 +61,8 @@ class MatterCaseWorkflowRepository {
     int offset = 0,
   }) async {
     // الفلترة داخل SQL كي لا تُنقص صفحةً بعد اقتطاعها.
-    final where = onlyPreLitigation == null
-        ? ''
-        : 'WHERE ${onlyPreLitigation ? 'NOT ' : ''}EXISTS '
-            '(SELECT 1 FROM court_cases x WHERE x.matter_id = m.id) ';
+    final where = 'WHERE ${_db.matterScope('m')} ${onlyPreLitigation == null ? '' : 'AND ${onlyPreLitigation ? 'NOT ' : ''}EXISTS '
+            '(SELECT 1 FROM court_cases x WHERE x.matter_id = m.id) '}';
     final rows = await _db
         .customSelect(
           'SELECT m.*, cl.full_name AS client_name, '

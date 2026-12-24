@@ -42,9 +42,15 @@ class AlarmReceiver : BroadcastReceiver() {
         val manager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+        // إعدادات القناة ثابتة بعد إنشائها، لذا قناة لكل تركيبة صوت/اهتزاز.
+        val sound = intent.getBooleanExtra(EXTRA_SOUND, true)
+        val vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true)
+        val channelId = if (sound && vibrate) CHANNEL_ID else
+            "${CHANNEL_ID}_s${if (sound) 1 else 0}v${if (vibrate) 1 else 0}"
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID,
+                channelId,
                 "تذكيرات المهام والجلسات",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
@@ -52,17 +58,19 @@ class AlarmReceiver : BroadcastReceiver() {
                 enableVibration(true)
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             }
+            if (!sound) channel.setSound(null, null)
+            channel.enableVibration(vibrate)
             manager.createNotificationChannel(channel)
         }
 
-        val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
+        val publicVersion = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("LegalDesk Sudan")
             .setContentText("لديك تنبيه محلي جديد.")
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(body)
@@ -70,6 +78,10 @@ class AlarmReceiver : BroadcastReceiver() {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setAutoCancel(true)
+            .setDefaults(
+                (if (sound) NotificationCompat.DEFAULT_SOUND else 0) or
+                    (if (vibrate) NotificationCompat.DEFAULT_VIBRATE else 0),
+            )
             .build()
 
         manager.notify(alarmId, notification)
@@ -80,5 +92,7 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_ALARM_ID = "alarmId"
         const val EXTRA_TITLE = "title"
         const val EXTRA_BODY = "body"
+        const val EXTRA_SOUND = "sound"
+        const val EXTRA_VIBRATE = "vibrate"
     }
 }

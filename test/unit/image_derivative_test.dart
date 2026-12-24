@@ -30,4 +30,14 @@ void main() {
     // الأصل لم يتغير.
     expect(src.pixels, originalCopy);
   });
+
+  test('adaptive threshold keeps text under shadow', () {
+    // خلفية مظللة (100) وبكسل كتابة (40) في المنتصف.
+    final px = Uint8List.fromList(List.generate(
+        9 * 9 * 4, (i) => i % 4 == 3 ? 255 : (i ~/ 4 == 40 ? 40 : 100)));
+    final out = ImageDerivativeEditor.adaptiveBlackAndWhite(
+        RawRgbaImage(width: 9, height: 9, pixels: px));
+    expect(out.pixels[40 * 4], 0);
+    expect(out.pixels[0], 255);
+  });
 }

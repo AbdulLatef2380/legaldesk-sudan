@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -50,7 +54,7 @@ class _RealEstateScreenState extends State<RealEstateScreen> {
         builder: (dCtx, setInner) => AlertDialog(
           title: const Text('إضافة منازعة عقارية / سكنية'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<RealEstateSubCategory>(
@@ -154,7 +158,7 @@ class _RealEstateScreenState extends State<RealEstateScreen> {
       appBar: AppBar(title: const Text('المنازعات العقارية والسكنية')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateDialog,
-        icon: const Icon(Icons.add),
+        icon: const Icon(AppIcons.add),
         label: const Text('نزاع عقاري/سكني'),
       ),
       body: Column(
@@ -210,9 +214,7 @@ class _RealEstateScreenState extends State<RealEstateScreen> {
                 }
                 final items = snap.data ?? const <RealEstateRecordView>[];
                 if (items.isEmpty) {
-                  return const Center(
-                    child: Text('لا توجد منازعات عقارية أو سكنية مطابقة بعد.'),
-                  );
+                  return const EmptyState(art: Art.caseFile, area: Area.work, title: 'لا توجد منازعات عقارية أو سكنية مطابقة بعد.');
                 }
                 return ListView.builder(
                   itemCount: items.length,
@@ -236,7 +238,7 @@ class _RealEstateScreenState extends State<RealEstateScreen> {
                         vertical: 4,
                       ),
                       child: ListTile(
-                        leading: const Icon(Icons.home_work_outlined),
+                        leading: const Icon(AppIcons.homeWorkOutlined),
                         title: Text(r.subject),
                         subtitle: Text(details),
                       ),

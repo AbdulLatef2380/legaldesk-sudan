@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../../core/export/rich_markup.dart';
 
 /// نموذج محرر المستندات الداخلي القائم على JSON/Document AST (القسم 6.1 / 10.2).
 /// لا يعتمد على HTML غير مضبوط ويدعم العربية والإنجليزية واتجاه RTL/LTR داخل المستند نفسه.
@@ -155,6 +156,8 @@ class DocumentBlock {
     this.assetRef,
     this.caption,
     this.isAuthorizedSignature = false,
+    this.imageData,
+    this.widthPt = 160,
   });
 
   final BlockKind kind;
@@ -173,6 +176,10 @@ class DocumentBlock {
   /// تأكيد صريح بأن التوقيع أو الصورة مصرح باستخدامها.
   final bool isAuthorizedSignature;
 
+  /// صورة JPEG بترميز Base64 محفوظة داخل المستند نفسه.
+  final String? imageData;
+  final double widthPt;
+
   Map<String, Object?> toJson() => {
         'kind': kind.name,
         'text': text,
@@ -185,6 +192,8 @@ class DocumentBlock {
         if (assetRef != null) 'assetRef': assetRef,
         if (caption != null) 'caption': caption,
         if (isAuthorizedSignature) 'isAuthorizedSignature': true,
+        if (imageData != null) 'imageData': imageData,
+        if (imageData != null) 'widthPt': widthPt,
       };
 
   static DocumentBlock fromJson(Map<String, dynamic> m) => DocumentBlock(
@@ -206,6 +215,8 @@ class DocumentBlock {
         assetRef: m['assetRef'] as String?,
         caption: m['caption'] as String?,
         isAuthorizedSignature: (m['isAuthorizedSignature'] as bool?) ?? false,
+        imageData: m['imageData'] as String?,
+        widthPt: ((m['widthPt'] as num?) ?? 160).toDouble(),
       );
 }
 
@@ -288,6 +299,8 @@ class DocumentAst {
             assetRef: b.assetRef,
             caption: b.caption == null ? null : sub(b.caption!),
             isAuthorizedSignature: b.isAuthorizedSignature,
+            imageData: b.imageData,
+            widthPt: b.widthPt,
           ),
       ],
     );
@@ -327,6 +340,6 @@ class DocumentAst {
       buf.writeln();
     }
     if (footer != null && footer!.isNotEmpty) buf.writeln(footer);
-    return buf.toString().trimRight();
+    return RichMarkup.plain(buf.toString()).trimRight();
   }
 }

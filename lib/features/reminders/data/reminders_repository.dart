@@ -210,6 +210,7 @@ class RemindersRepository {
           'SELECT r.*, t.title AS task_title FROM reminders r '
           'JOIN tasks t ON t.task_id = r.task_id '
           'WHERE ${clauses.join(' AND ')} '
+          "AND ${_db.taskScope('t')} "
           'ORDER BY r.fire_at ASC',
           variables: vars,
         )

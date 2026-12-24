@@ -31,7 +31,7 @@ void main() {
     );
     final pdf = DocumentExporters.exportAstToPdfBytes(ast);
     final pdfText = utf8.decode(pdf, allowMalformed: true);
-    expect(pdfText.startsWith('%PDF-1.4'), isTrue);
+    expect(pdfText.startsWith('%PDF-1.5'), isTrue);
     expect(pdfText.trim().endsWith('%%EOF'), isTrue);
 
     final docx = DocumentExporters.exportAstToDocxBytes(ast);

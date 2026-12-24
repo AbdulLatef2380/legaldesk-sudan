@@ -1,3 +1,7 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
+import 'package:legaldesk/core/widgets/illustrations.dart';
+import 'package:legaldesk/core/widgets/empty_state.dart';
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/security/app_error.dart';
@@ -119,7 +123,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
         builder: (_, setModalState) => AlertDialog(
           title: const Text('اتفاق مالي جديد'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
@@ -248,7 +252,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
         builder: (_, snap) {
           final list = snap.data ?? const <FeeAgreement>[];
           if (list.isEmpty) {
-            return const Center(child: Text('لا توجد اتفاقات مالية مسجلة بعد.'));
+            return const EmptyState(art: Art.ledger, area: Area.work, title: 'لا توجد اتفاقات مالية مسجلة بعد.');
           }
           return ListView(
             padding: const EdgeInsets.all(12),
@@ -258,10 +262,10 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                   child: ListTile(
                     leading: Icon(
                       a.status == 'active'
-                          ? Icons.handshake_outlined
+                          ? AppIcons.handshakeOutlined
                           : a.status == 'completed'
-                              ? Icons.check_circle_outline
-                              : Icons.cancel_outlined,
+                              ? AppIcons.checkCircleOutline
+                              : AppIcons.cancelOutlined,
                     ),
                     title: Text(a.title),
                     subtitle: Text(
@@ -303,7 +307,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
         builder: (_, setModalState) => AlertDialog(
           title: const Text('تسجيل دفعة جديدة'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
@@ -391,7 +395,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
         builder: (_, snap) {
           final list = snap.data ?? const <FeePayment>[];
           if (list.isEmpty) {
-            return const Center(child: Text('لا توجد مدفوعات مسجلة بعد.'));
+            return const EmptyState(art: Art.ledger, area: Area.work, title: 'لا توجد مدفوعات مسجلة بعد.');
           }
           return ListView(
             padding: const EdgeInsets.all(12),
@@ -400,7 +404,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                 Card(
                   child: ListTile(
                     leading: Icon(
-                      p.status == 'voided' ? Icons.block : Icons.payments_outlined,
+                      p.status == 'voided' ? AppIcons.block : AppIcons.paymentsOutlined,
                     ),
                     title: Text(formatMinorAmount(p.amountMinor, currencyCode: p.currencyCode)),
                     subtitle: Text(
@@ -409,7 +413,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                     trailing: p.status == 'active'
                         ? IconButton(
                             tooltip: 'إبطال',
-                            icon: const Icon(Icons.undo),
+                            icon: const Icon(AppIcons.undo),
                             onPressed: () => _voidPaymentDialog(p),
                           )
                         : null,
@@ -450,7 +454,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
         builder: (_, setModalState) => AlertDialog(
           title: const Text('تسجيل مصروف أو رسم إجراءات'),
           content: SingleChildScrollView(
-            child: Column(
+            child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<ExpenseKind>(
@@ -557,7 +561,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
         builder: (_, snap) {
           final list = snap.data ?? const <CaseExpense>[];
           if (list.isEmpty) {
-            return const Center(child: Text('لا توجد مصروفات أو رسوم مسجلة بعد.'));
+            return const EmptyState(art: Art.ledger, area: Area.work, title: 'لا توجد مصروفات أو رسوم مسجلة بعد.');
           }
           return ListView(
             padding: const EdgeInsets.all(12),
@@ -566,7 +570,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                 Card(
                   child: ListTile(
                     leading: Icon(
-                      e.status == 'voided' ? Icons.block : Icons.receipt_long_outlined,
+                      e.status == 'voided' ? AppIcons.block : AppIcons.receiptLongOutlined,
                     ),
                     title: Text(e.description),
                     subtitle: Text(
@@ -577,7 +581,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                     trailing: e.status == 'active'
                         ? IconButton(
                             tooltip: 'إبطال',
-                            icon: const Icon(Icons.undo),
+                            icon: const Icon(AppIcons.undo),
                             onPressed: () => _voidExpenseDialog(e),
                           )
                         : null,
@@ -815,12 +819,12 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
           actions: [
             IconButton(
               tooltip: 'كشف حساب عميل',
-              icon: const Icon(Icons.summarize_outlined),
+              icon: const Icon(AppIcons.summarizeOutlined),
               onPressed: _busy ? null : _openClientStatement,
             ),
             IconButton(
               tooltip: 'تقرير مالي شهري',
-              icon: const Icon(Icons.calendar_month_outlined),
+              icon: const Icon(AppIcons.calendarMonthOutlined),
               onPressed: _busy ? null : _openMonthlyReport,
             ),
           ],
@@ -855,7 +859,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                               break;
                           }
                         },
-                  icon: const Icon(Icons.add),
+                  icon: const Icon(AppIcons.add),
                   label: Text(switch (idx) {
                     0 => 'اتفاق جديد',
                     1 => 'دفعة جديدة',

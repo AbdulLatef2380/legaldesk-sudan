@@ -47,8 +47,10 @@ void main() {
     );
 
     final hearings = await repo.listHearingsForCase(caseId);
-    expect(hearings.length, 1);
-    final h = hearings.single;
+    // «الموعد القادم» ينشئ جلسة ثانية.
+    expect(hearings.length, 2);
+    expect(hearings.any((x) => x.hearingDate == '2026-05-24'), isTrue);
+    final h = hearings.firstWhere((x) => x.hearingId == hearingId);
     expect(h.hearingDate, '2026-05-10');
     expect(h.hearingTime, '09:30');
     expect(h.courtName, 'محكمة تجريبية (fixture-only)');

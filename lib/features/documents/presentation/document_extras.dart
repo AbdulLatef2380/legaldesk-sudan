@@ -3,6 +3,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/storage/saf_service.dart';
+import '../../../core/permissions/rbac.dart';
 import '../../court_registry/presentation/dialogs.dart';
 import '../../workspaces/presentation/vault_home_screen.dart';
 
@@ -18,11 +19,14 @@ Future<T?> choose<T>(BuildContext context, String title, Iterable<(T, String)> o
     );
 
 /// يحفظ CSV مع BOM ليظهر العربي صحيحاً في Excel.
-Future<void> saveCsv(String name, String csv) => const MethodChannelSafService().saveExportFile(
-      fileName: name,
-      mimeType: 'text/csv',
-      bytes: Uint8List.fromList(utf8.encode('\uFEFF$csv')),
-    );
+Future<void> saveCsv(PermissionGuard guard, String name, String csv) async {
+  guard.require(AppPermission.documentExport);
+  await const MethodChannelSafService().saveExportFile(
+    fileName: name,
+    mimeType: 'text/csv',
+    bytes: Uint8List.fromList(utf8.encode('\uFEFF$csv')),
+  );
+}
 
 Future<void> editCustomFields(BuildContext context, OpenVault open, String documentId,
     Future<String> Function(String key, String label) define,

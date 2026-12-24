@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/consent_store.dart';
@@ -74,7 +75,7 @@ class _ConsentGateState extends ConsumerState<ConsentGate> {
         for (final doc in kLegalDocuments)
           ListTile(
             title: Text(doc.title),
-            trailing: const Icon(Icons.open_in_new),
+            trailing: const Icon(AppIcons.openInNew),
             onTap: () => openPage(context, LegalDocumentScreen(doc)),
           ),
         CheckboxListTile(
