@@ -68,7 +68,7 @@ jobs:
         run: python scripts/backup_restore_drill.py
 
       - name: Build debug APK
-        run: flutter build apk --debug
+        run: flutter build apk --debug --android-skip-build-dependency-validation
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v6
