@@ -32,7 +32,7 @@ class EmptyState extends StatelessWidget {
               const SizedBox(height: 16),
               Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
               if (hint != null) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Text(
                   hint!,
                   textAlign: TextAlign.center,

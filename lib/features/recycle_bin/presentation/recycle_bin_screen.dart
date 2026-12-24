@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/app_button.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/widgets/pane_app_bar.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
@@ -124,6 +125,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             child: Text(_t('إلغاء', 'Cancel')),
           ),
           FilledButton(
+            style: AppButtonStyles.danger(ctx),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(_t('حذف نهائي', 'Delete Permanently')),
           ),
@@ -157,7 +159,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             if (!ShellScope.of(context))
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(AppIcons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 20),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
             IconButton(

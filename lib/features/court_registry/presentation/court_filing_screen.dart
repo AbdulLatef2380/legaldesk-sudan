@@ -243,7 +243,7 @@ class _CourtFilingScreenState extends State<CourtFilingScreen> {
                     title: Text(e.registryNo),
                     subtitle: Text('${e.fileStatus.labelAr} — ${e.circuitName ?? 'بلا دائرة'}'),
                     trailing: widget.canRegister
-                        ? PopupMenuButton<String>(
+                        ? PopupMenuButton<String>(icon: const Icon(AppIcons.moreVert), 
                             onSelected: (a) => _caseAction(a, e),
                             itemBuilder: (_) => [
                               for (final (k, label) in const [

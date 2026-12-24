@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/tokens.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../../../core/format/display_format.dart';
@@ -42,10 +43,10 @@ class CaseHeader extends StatelessWidget {
     final next = nextHearing(bundle.hearings, DateTime.now());
 
     Widget pill(String label, {Area? tone}) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           decoration: BoxDecoration(
             color: tone == null ? p.muted : p.tint(tone),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(AppRadius.chip),
           ),
           child: Text(
             label,
@@ -57,7 +58,7 @@ class CaseHeader extends StatelessWidget {
         );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: SpineCard(
         area: area,
         child: Padding(
@@ -73,8 +74,8 @@ class CaseHeader extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   pill(caseStatusLabel(bundle.statusCode, arabic), tone: area),
                   pill(caseDomainLabel(bundle.domainCode, arabic)),
@@ -104,7 +105,7 @@ class DetailField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

@@ -57,7 +57,7 @@ class _RealEstateScreenState extends State<RealEstateScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<RealEstateSubCategory>(
+                DropdownButtonFormField<RealEstateSubCategory>(icon: const Icon(AppIcons.expandMore), 
                   value: selected,
                   decoration: const InputDecoration(labelText: 'التصنيف الفرعي'),
                   items: [
@@ -188,7 +188,7 @@ class _RealEstateScreenState extends State<RealEstateScreen> {
                         _reload();
                       },
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     for (final c in RealEstateSubCategory.values) ...[
                       FilterChip(
                         label: Text('${c.labelAr} (${stats[c.code] ?? 0})'),
@@ -198,7 +198,7 @@ class _RealEstateScreenState extends State<RealEstateScreen> {
                           _reload();
                         },
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                     ],
                   ],
                 ),

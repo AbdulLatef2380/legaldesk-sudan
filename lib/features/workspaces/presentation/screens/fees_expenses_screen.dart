@@ -130,7 +130,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                   controller: titleCtrl,
                   decoration: const InputDecoration(labelText: 'عنوان الاتفاق'),
                 ),
-                DropdownButtonFormField<FeeBillingModel>(
+                DropdownButtonFormField<FeeBillingModel>(icon: const Icon(AppIcons.expandMore), 
                   value: model,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'نموذج الأتعاب'),
@@ -207,7 +207,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
               Text('المتفق عليه: ${formatMinorAmount(bal.agreedAmountMinor, currencyCode: bal.currencyCode)}'),
               Text('المدفوع: ${formatMinorAmount(bal.paidAmountMinor, currencyCode: bal.currencyCode)}'),
               Text('المتبقي: ${formatMinorAmount(bal.remainingAmountMinor, currencyCode: bal.currencyCode)}'),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(bal.isFullyPaid ? 'تم السداد بالكامل.' : 'يوجد رصيد مستحق.'),
             ],
           ),
@@ -315,7 +315,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'المبلغ المدفوع (SDG)'),
                 ),
-                DropdownButtonFormField<PaymentPurpose>(
+                DropdownButtonFormField<PaymentPurpose>(icon: const Icon(AppIcons.expandMore), 
                   value: purpose,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'الغرض من الدفعة'),
@@ -327,7 +327,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                     if (v != null) setModalState(() => purpose = v);
                   },
                 ),
-                DropdownButtonFormField<PaymentMethod>(
+                DropdownButtonFormField<PaymentMethod>(icon: const Icon(AppIcons.expandMore), 
                   value: method,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'طريقة الدفع'),
@@ -457,7 +457,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<ExpenseKind>(
+                DropdownButtonFormField<ExpenseKind>(icon: const Icon(AppIcons.expandMore), 
                   value: kind,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'النوع'),
@@ -469,7 +469,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                     if (v != null) setModalState(() => kind = v);
                   },
                 ),
-                DropdownButtonFormField<ExpenseCategory>(
+                DropdownButtonFormField<ExpenseCategory>(icon: const Icon(AppIcons.expandMore), 
                   value: category,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'التصنيف'),
@@ -494,7 +494,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                   controller: vendorCtrl,
                   decoration: const InputDecoration(labelText: 'الجهة/المورد (اختياري)'),
                 ),
-                DropdownButtonFormField<ExpensePaidBy>(
+                DropdownButtonFormField<ExpensePaidBy>(icon: const Icon(AppIcons.expandMore), 
                   value: paidBy,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'جهة الدفع'),
@@ -661,7 +661,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
                   const SizedBox(height: 8),
                   for (final entry in statement.entries.take(20))
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Text(
                         '${entry.dateUtc.substring(0, 10)} — ${entry.description} '
                         '(مدين: ${entry.debitMinor} / دائن: ${entry.creditMinor})',
@@ -712,7 +712,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Expanded(
-                child: DropdownButtonFormField<int>(
+                child: DropdownButtonFormField<int>(icon: const Icon(AppIcons.expandMore), 
                   value: month,
                   decoration: const InputDecoration(labelText: 'الشهر'),
                   items: [
@@ -725,7 +725,7 @@ class _FeesExpensesScreenState extends State<FeesExpensesScreen> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: DropdownButtonFormField<int>(
+                child: DropdownButtonFormField<int>(icon: const Icon(AppIcons.expandMore), 
                   value: year,
                   decoration: const InputDecoration(labelText: 'السنة'),
                   items: [

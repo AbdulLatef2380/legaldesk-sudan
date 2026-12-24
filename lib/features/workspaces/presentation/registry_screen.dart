@@ -1,3 +1,4 @@
+import '../../../core/backup/auto_backup.dart';
 import 'package:legaldesk/core/widgets/theme_toggle.dart';
 import 'package:legaldesk/core/widgets/illustrations.dart';
 import 'package:legaldesk/core/widgets/empty_state.dart';
@@ -25,6 +26,11 @@ import '../../settings/data/settings_repository.dart';
 import '../../hearings/data/reminder_repository.dart';
 import '../../../core/storage/vault.dart';
 import 'vault_home_screen.dart';
+import 'vault_manage.dart';
+import '../../onboarding/data/user_profile_store.dart';
+import '../../onboarding/presentation/protection_step.dart';
+import '../../onboarding/presentation/welcome_flow.dart';
+import '../../onboarding/presentation/workspace_choice.dart';
 import '../../../core/security/reauth_gate.dart';
 import '../../authentication/users/data/user_pin_repository.dart';
 
@@ -47,26 +53,11 @@ Future<VaultSession> _throttledUnlock(
   }
 }
 
-IconData _vaultIcon(VaultType t) => switch (t) {
-      VaultType.lawOffice => AppIcons.balance,
-      VaultType.courtRegistry => AppIcons.accountBalance,
-      VaultType.personalArchive => AppIcons.folderOutlined,
-    };
-
-Area _vaultArea(VaultType t) => switch (t) {
-      VaultType.lawOffice => Area.work,
-      VaultType.courtRegistry => Area.knowledge,
-      VaultType.personalArchive => Area.docs,
-    };
-
-String _vaultHint(VaultType t) => switch (t) {
-      VaultType.lawOffice => 'العملاء والقضايا والجلسات والأتعاب.',
-      VaultType.courtRegistry => 'بيئة تجريبية لقيد الدعاوى، ليست نظاماً رسمياً.',
-      VaultType.personalArchive => 'مستنداتك وتذكيراتك الخاصة.',
-    };
-
 class RegistryScreen extends ConsumerWidget {
-  const RegistryScreen({super.key});
+  const RegistryScreen({super.key, this.openOnStart});
+
+  /// خزينة تُفتح مرة واحدة فور العرض (بعد ترحيب أول تشغيل).
+  final String? openOnStart;
 
   Future<void> _warnIfBackupOverdue(
     BuildContext context,
@@ -113,21 +104,52 @@ class RegistryScreen extends ConsumerWidget {
   }
 
   Future<VaultType?> _pickVaultType(BuildContext context) =>
-      showDialog<VaultType>(
+      showModalBottomSheet<VaultType>(
         context: context,
-        builder: (d) => SimpleDialog(
-          title: const Text('اختر نوع الخزينة'),
-          children: [
-            for (final t in VaultType.values)
-              ListTile(
-                leading: AreaIcon(_vaultIcon(t), area: _vaultArea(t)),
-                title: Text(t.labelAr),
-                subtitle: Text(_vaultHint(t)),
-                onTap: () => Navigator.pop(d, t),
-              ),
-          ],
+        isScrollControlled: true,
+        builder: (d) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: WorkspaceCards(onPick: (t) => Navigator.pop(d, t)),
+          ),
         ),
       );
+
+  Future<void> _addVault(BuildContext context, WidgetRef ref) async {
+    final type = await _pickVaultType(context);
+    if (type == null || !context.mounted) return;
+    final name = await askDialog(context, 'اسم الخزينة');
+    if (name == null || !context.mounted) return;
+    if (name.trim().isEmpty) {
+      showNote(context, 'اسم الخزينة مطلوب.');
+      return;
+    }
+    final protection = await Navigator.of(context).push<ProtectionChoice>(
+      MaterialPageRoute(
+        builder: (page) => rtlPage(Scaffold(
+          appBar: AppBar(title: const Text('تأمين الخزينة')),
+          body: ListView(padding: const EdgeInsets.all(16), children: [
+            ProtectionForm(
+              actionLabel: 'إنشاء الخزينة',
+              onDone: (choice) => Navigator.pop(page, choice),
+            ),
+          ]),
+        )),
+      ),
+    );
+    if (protection == null || !context.mounted) return;
+    await _guard(context, 'تعذر إنشاء الخزينة', () async {
+      await createSecuredVault(
+          ref.read(serviceProvider), name, type, protection);
+      ref.invalidate(vaultsMetaProvider);
+    });
+  }
+
+  Future<void> _rename(BuildContext context, UserProfileStore profile) async {
+    final name = (await askDialog(context, 'اسم العرض'))?.trim();
+    if (name == null || name.isEmpty || !context.mounted) return;
+    await _guard(context, 'تعذر حفظ الاسم', () => profile.saveName(name));
+  }
 
   Future<void> _restore(BuildContext context, WidgetRef ref) async {
     final service = ref.read(serviceProvider);
@@ -189,11 +211,9 @@ class RegistryScreen extends ConsumerWidget {
       if (bp == null || !context.mounted) return;
       final name = await askDialog(context, 'اسم الخزينة الجديدة');
       if (name == null || !context.mounted) return;
-      final vp =
-          await askDialog(context, 'كلمة مرور الخزينة الجديدة', hide: true);
-      if (vp == null || !context.mounted) return;
-
-      await restoreBackup(service, bytes, bp, name, vp);
+      final vp = service.newSecret();
+      final id = await restoreBackup(service, bytes, bp, name, vp);
+      await service.rememberSecret(id, vp, LockMode.off);
       ref.invalidate(vaultsMetaProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -203,31 +223,178 @@ class RegistryScreen extends ConsumerWidget {
     });
   }
 
+  Future<void> _openVault(
+      BuildContext context, WidgetRef ref, VaultMeta meta) async {
+    final service = ref.read(serviceProvider);
+    await _guard(context, 'تعذر فتح الخزينة', () async {
+      final mode = await service.lockMode(meta.id);
+      var secret = await service.storedSecret(meta.id);
+      final byFinger = mode == LockMode.biometric &&
+          await const BiometricService().authenticate();
+      if (mode == LockMode.password ||
+          (mode == LockMode.biometric && !byFinger)) {
+        secret = null;
+      }
+      VaultSession? opened;
+      if (secret != null) {
+        try {
+          opened = await _throttledUnlock(service, meta.id, secret);
+        } on AuthenticationFailedError {
+          // تغيير قفل لم يكتمل: نطلب كلمة المرور.
+        }
+      }
+      if (opened == null) {
+        if (!context.mounted) return;
+        final pass = await askDialog(
+            context, 'كلمة مرور ${meta.name}', hide: true);
+        if (pass == null) return;
+        opened = await _throttledUnlock(service, meta.id, pass);
+      }
+      final session = opened;
+      VaultDb? db;
+      try {
+        db = await VaultDb.open(session);
+        await db.count('matters'); // يفرض الفتح والتحقق من المفتاح الآن.
+        if (!context.mounted) return;
+        final user = await signInToVault(
+          context,
+          db,
+          meta.type,
+          ask: (title, {bool hide = false}) =>
+              askDialog(context, title, hide: hide),
+          biometric: (userId) async =>
+              byFinger ||
+              (await service.biometricUser(meta.id) == userId &&
+                  await const BiometricService().authenticate()),
+        );
+        if (user == null || !context.mounted) return;
+        final vaultDb = db;
+        final hasPin = await UserPinRepository(vaultDb)
+            .hasPin(user.userId);
+        ReauthGate.lockEnabled = mode != LockMode.off || hasPin;
+        ReauthGate.prompt = () async {
+          if (!context.mounted) return false;
+          final current = await service.lockMode(meta.id);
+          if (current == LockMode.biometric &&
+              await const BiometricService().authenticate()) {
+            return true;
+          }
+          if (!await UserPinRepository(vaultDb)
+              .hasPin(user.userId)) {
+            return current != LockMode.biometric;
+          }
+          if (!context.mounted) return false;
+          final pin = await askDialog(
+              context, 'أعد إدخال رمزك للمتابعة', hide: true);
+          if (pin == null) return false;
+          try {
+            await UserPinRepository(vaultDb)
+                .verify(user.userId, pin.trim());
+            return true;
+          } on AppError catch (e) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(e.messageAr)));
+            }
+            return false;
+          }
+        };
+        final settings = await SettingsRepository(db, user.guard)
+            .loadSettings();
+        await service.setAttemptLimit(
+            meta.id, settings.failedAttemptsLimit);
+        appAppearance.value = settings;
+        try {
+          final made = await AutoBackup(
+            session: session,
+            db: db,
+            guard: user.guard,
+            keys: service.keys,
+            directory: backupDir(service.root),
+          ).runIfDue(settings);
+          if (made != null && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                    content: Text('أُنشئت نسخة احتياطية تلقائية.')));
+          }
+        } catch (_) {
+          // فشل النسخ لا يمنع فتح الخزينة.
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                    content: Text('تعذر النسخ الاحتياطي التلقائي.')));
+          }
+        }
+        if (context.mounted &&
+            user.guard.can(AppPermission.backupCreate)) {
+          await _warnIfBackupOverdue(
+              context, db, user.guard, settings);
+        }
+        try {
+          // يستعيد المنبهات المفقودة (استعادة نسخة، تحديث التطبيق).
+          await ReminderRepository(db, const MethodChannelAlarmService(),
+                  guard: user.guard)
+              .rescheduleAll();
+        } catch (_) {
+          // تعذر الجدولة لا يمنع فتح الخزينة.
+        }
+        if (!context.mounted) return;
+        await context.push(
+          '/vault',
+          extra: OpenVault(
+            meta: meta,
+            session: session,
+            db: db,
+            guard: user.guard,
+            userId: user.userId,
+          ),
+        );
+      } finally {
+        // الحد قد يكون تغيّر من الإعدادات أثناء الجلسة.
+        final latest = appAppearance.value;
+        if (latest != null) {
+          await service.setAttemptLimit(
+              meta.id, latest.failedAttemptsLimit);
+          appAppearance.value = null;
+        }
+        ReauthGate.lockEnabled = true;
+        await db?.close();
+        session.lock();
+        ref.invalidate(vaultsMetaProvider);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vaults = ref.watch(vaultsMetaProvider);
     final service = ref.read(serviceProvider);
+    final profile = ref.read(userProfileStoreProvider);
 
-    return Scaffold(
+    final screen = Scaffold(
       appBar: AppBar(
         title: const Text('الخزائن المحلية'),
         actions: [
           const ThemeToggleButton(),
-          IconButton(
-            tooltip: 'القانونية والمساعدة',
-            icon: const Icon(AppIcons.gavelOutlined),
-            onPressed: () => openPage(context, const LegalHubScreen()),
-          ),
-          IconButton(
-            tooltip: 'التراخيص',
-            icon: const Icon(AppIcons.infoOutline),
-            onPressed: () => showLicensePage(
-                context: context, applicationName: 'LegalDesk Sudan'),
-          ),
-          IconButton(
-            tooltip: 'استعادة نسخة',
-            icon: const Icon(AppIcons.restore),
-            onPressed: () => _restore(context, ref),
+          PopupMenuButton<String>(
+            tooltip: 'المزيد',
+            icon: const Icon(AppIcons.moreVert),
+            onSelected: (v) {
+              switch (v) {
+                case 'restore':
+                  _restore(context, ref);
+                case 'legal':
+                  openPage(context, const LegalHubScreen());
+                case 'licenses':
+                  showLicensePage(
+                      context: context, applicationName: 'LegalDesk Sudan');
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'restore', child: Text('استعادة نسخة')),
+              PopupMenuItem(value: 'legal', child: Text('القانونية والمساعدة')),
+              PopupMenuItem(value: 'licenses', child: Text('التراخيص')),
+            ],
           ),
         ],
       ),
@@ -249,6 +416,20 @@ class RegistryScreen extends ConsumerWidget {
               child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 96),
             children: [
+              if (profile != null)
+                ValueListenableBuilder<String>(
+                  valueListenable: userDisplayName,
+                  builder: (context, name, _) => name.isEmpty
+                      ? const SizedBox.shrink()
+                      : Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: () => _rename(context, profile),
+                            icon: const Icon(AppIcons.editOutlined),
+                            label: Text('مرحباً، $name'),
+                          ),
+                        ),
+                ),
               Text('اختر خزينة لفتحها', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 4),
               Text(
@@ -258,99 +439,21 @@ class RegistryScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               for (final meta in items)
                 SpineCard(
-                  area: _vaultArea(meta.type),
+                  area: meta.color != null
+                      ? Area.values[meta.color!]
+                      : vaultArea(meta.type),
                   child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  leading: AreaIcon(_vaultIcon(meta.type), area: _vaultArea(meta.type)),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  leading: AreaIcon(vaultIcon(meta.type), area: vaultArea(meta.type)),
                   title: Text(meta.name),
                   subtitle: Text(meta.type.labelAr),
-                  trailing: const Icon(AppIcons.lockOutline),
-                  onTap: () async {
-                    final pass = await askDialog(
-                      context,
-                      'كلمة مرور ${meta.name}',
-                      hide: true,
-                    );
-                    if (pass == null || !context.mounted) return;
-                    await _guard(context, 'تعذر فتح الخزينة', () async {
-                      final session = await _throttledUnlock(service, meta.id, pass);
-                      VaultDb? db;
-                      try {
-                        db = await VaultDb.open(session);
-                        await db.count('matters'); // يفرض الفتح والتحقق من المفتاح الآن.
-                        if (!context.mounted) return;
-                        final user = await signInToVault(
-                          context,
-                          db,
-                          meta.type,
-                          ask: (title, {bool hide = false}) =>
-                              askDialog(context, title, hide: hide),
-                          biometric: (userId) async =>
-                              await service.biometricUser(meta.id) == userId &&
-                              await const BiometricService().authenticate(),
-                        );
-                        if (user == null || !context.mounted) return;
-                        final vaultDb = db;
-                        ReauthGate.prompt = () async {
-                          if (!context.mounted) return false;
-                          final pin = await askDialog(
-                              context, 'أعد إدخال رمزك للمتابعة', hide: true);
-                          if (pin == null) return false;
-                          try {
-                            await UserPinRepository(vaultDb)
-                                .verify(user.userId, pin.trim());
-                            return true;
-                          } on AppError catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(e.messageAr)));
-                            }
-                            return false;
-                          }
-                        };
-                        final settings = await SettingsRepository(db, user.guard)
-                            .loadSettings();
-                        await service.setAttemptLimit(
-                            meta.id, settings.failedAttemptsLimit);
-                        appAppearance.value = settings;
-                        if (context.mounted &&
-                            user.guard.can(AppPermission.backupCreate)) {
-                          await _warnIfBackupOverdue(
-                              context, db, user.guard, settings);
-                        }
-                        try {
-                          // يستعيد المنبهات المفقودة (استعادة نسخة، تحديث التطبيق).
-                          await ReminderRepository(db, const MethodChannelAlarmService(),
-                                  guard: user.guard)
-                              .rescheduleAll();
-                        } catch (_) {
-                          // تعذر الجدولة لا يمنع فتح الخزينة.
-                        }
-                        if (!context.mounted) return;
-                        await context.push(
-                          '/vault',
-                          extra: OpenVault(
-                            meta: meta,
-                            session: session,
-                            db: db,
-                            guard: user.guard,
-                            userId: user.userId,
-                          ),
-                        );
-                      } finally {
-                        // الحد قد يكون تغيّر من الإعدادات أثناء الجلسة.
-                        final latest = appAppearance.value;
-                        if (latest != null) {
-                          await service.setAttemptLimit(
-                              meta.id, latest.failedAttemptsLimit);
-                          appAppearance.value = null;
-                        }
-                        await db?.close();
-                        session.lock();
-                        ref.invalidate(vaultsMetaProvider);
-                      }
-                    });
-                  },
+                  trailing: IconButton(
+                    tooltip: 'إدارة الخزينة',
+                    icon: const Icon(AppIcons.editOutlined),
+                    onPressed: () => manageVault(context, service, meta, items,
+                        () => ref.invalidate(vaultsMetaProvider)),
+                  ),
+                  onTap: () => _openVault(context, ref, meta),
                 ),
                 ),
             ],
@@ -362,23 +465,39 @@ class RegistryScreen extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(AppIcons.add),
         label: const Text('خزينة جديدة'),
-        onPressed: () async {
-          final type = await _pickVaultType(context);
-          if (type == null || !context.mounted) return;
-          final name = await askDialog(context, 'اسم الخزينة');
-          if (name == null || !context.mounted) return;
-          final pass = await askDialog(
-            context,
-            'كلمة المرور (8 أحرف على الأقل)',
-            hide: true,
-          );
-          if (pass == null || !context.mounted) return;
-          await _guard(context, 'تعذر إنشاء الخزينة', () async {
-            await service.create(name, pass, type: type);
-            ref.invalidate(vaultsMetaProvider);
-          });
-        },
+        onPressed: () => _addVault(context, ref),
       ),
     );
+    final id = openOnStart;
+    if (id == null) return screen;
+    return _OpenOnce(
+      open: () async {
+        final meta = await service.getMeta(id);
+        if (meta != null && context.mounted) {
+          await _openVault(context, ref, meta);
+        }
+      },
+      child: screen,
+    );
   }
+}
+
+class _OpenOnce extends StatefulWidget {
+  const _OpenOnce({required this.open, required this.child});
+  final Future<void> Function() open;
+  final Widget child;
+
+  @override
+  State<_OpenOnce> createState() => _OpenOnceState();
+}
+
+class _OpenOnceState extends State<_OpenOnce> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.open());
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

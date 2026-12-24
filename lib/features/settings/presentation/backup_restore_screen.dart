@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/app_button.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'dart:io';
@@ -40,6 +41,9 @@ class BackupRestoreScreen extends StatefulWidget {
 class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
   late bool _isArabic = widget.initialArabic;
   bool _busy = false;
+
+  /// العملية الجارية، لإظهار التحميل على زرها وحده.
+  String? _running;
   List<BackupHistoryEntry> _history = const [];
 
   final _createPassCtrl = TextEditingController();
@@ -96,7 +100,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       _msg(_t('كلمتا المرور غير متطابقتين.', 'Passwords do not match.'));
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _running = 'create';
+    });
     try {
       widget.guard.require(AppPermission.backupCreate);
       final res = await createBackup(widget.session, widget.db, pass);
@@ -137,7 +144,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       _msg(_t('الملف غير موجود داخل التطبيق.', 'File not found.'));
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _running = 'export';
+    });
     final exported = await exportBackupFile(file);
     if (!mounted) return;
     setState(() => _busy = false);
@@ -150,7 +160,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       _msg(_t('أدخل مسار ملف النسخة الاحتياطية.', 'Enter backup file path.'));
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _running = 'verify';
+    });
     try {
       final file = File(path);
       if (!await file.exists()) {
@@ -193,7 +206,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       _msg(_t('أكمل مسار النسخة وكلمة مرورها واسم وكلمة مرور الخزينة الجديدة (8+ أحرف).', 'Complete all restore fields (passwords 8+ chars).'));
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _running = 'restore';
+    });
     try {
       widget.guard.require(AppPermission.backupCreate);
       final file = File(path);
@@ -235,7 +251,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
           actions: [
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(AppIcons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 20),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
           ],
@@ -251,7 +267,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                   children: [
                     Text(
                       _t('إنشاء نسخة احتياطية مشفرة (AES-256-GCM + SHA-256)', 'Create Encrypted Backup'),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                     ),
                     const Divider(),
                     TextField(
@@ -266,10 +282,11 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                       decoration: InputDecoration(labelText: _t('تأكيد كلمة المرور', 'Confirm Password')),
                     ),
                     const SizedBox(height: 12),
-                    FilledButton.icon(
+                    AppButton(
+                      loading: _busy && _running == 'create',
                       onPressed: (_busy || !canBackup) ? null : _handleCreateBackup,
-                      icon: const Icon(AppIcons.lockOutline),
-                      label: Text(_t('إنشاء وحفظ النسخة', 'Create & Save Backup')),
+                      icon: AppIcons.lockOutline,
+                      label: _t('إنشاء وحفظ النسخة', 'Create & Save Backup'),
                     ),
                   ],
                 ),
@@ -284,7 +301,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                   children: [
                     Text(
                       _t('التحقق من السلامة (SHA-256) والاستعادة', 'Verify Integrity (SHA-256) & Restore'),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                     ),
                     const Divider(),
                     TextField(
@@ -297,10 +314,12 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                       decoration: InputDecoration(labelText: _t('بصمة SHA-256 المتوقعة (اختياري)', 'Expected SHA-256 (optional)')),
                     ),
                     const SizedBox(height: 8),
-                    OutlinedButton.icon(
+                    AppButton(
+                      variant: AppButtonVariant.secondary,
+                      loading: _busy && _running == 'verify',
                       onPressed: (_busy || !canBackup) ? null : _handleVerifyBackup,
-                      icon: const Icon(AppIcons.verifiedOutlined),
-                      label: Text(_t('فحص البصمة الآن', 'Verify Checksum')),
+                      icon: AppIcons.verifiedOutlined,
+                      label: _t('فحص البصمة الآن', 'Verify Checksum'),
                     ),
                     const Divider(height: 24),
                     TextField(
@@ -320,10 +339,12 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                       decoration: InputDecoration(labelText: _t('كلمة مرور الخزينة الجديدة (8+ أحرف)', 'New Vault Password (8+ chars)')),
                     ),
                     const SizedBox(height: 12),
-                    FilledButton.tonalIcon(
+                    AppButton(
+                      variant: AppButtonVariant.secondary,
+                      loading: _busy && _running == 'restore',
                       onPressed: (_busy || !canBackup) ? null : _handleRestoreBackup,
-                      icon: const Icon(AppIcons.restoreOutlined),
-                      label: Text(_t('استعادة إلى خزينة جديدة معزولة', 'Restore to New Vault')),
+                      icon: AppIcons.restoreOutlined,
+                      label: _t('استعادة إلى خزينة جديدة معزولة', 'Restore to New Vault'),
                     ),
                   ],
                 ),
@@ -338,7 +359,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                   children: [
                     Text(
                       _t('سجل النسخ والتحقق والاستعادة', 'Backup & Verification History'),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                     ),
                     const Divider(),
                     if (_history.isEmpty)

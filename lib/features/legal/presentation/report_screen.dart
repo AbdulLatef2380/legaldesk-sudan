@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/external_actions.dart';
@@ -106,7 +107,7 @@ class _ReportScreenState extends State<ReportScreen> {
               : 'للتواصل مع المطور: ${widget.supportEmail}\nالبريد يُفتح في تطبيقك، وأنت من يرسله.'),
           const Text('لا ترفق ملفات قضايا أو مستندات سرية، ولا تكتب أسماء العملاء.'),
           const SizedBox(height: 12),
-          DropdownButtonFormField<ReportType>(
+          DropdownButtonFormField<ReportType>(icon: const Icon(AppIcons.expandMore), 
             value: _type,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'نوع البلاغ'),

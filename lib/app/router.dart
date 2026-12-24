@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/permissions/rbac.dart';
 import '../features/legal/presentation/consent_gate.dart';
+import '../features/onboarding/presentation/welcome_flow.dart';
 import 'app.dart';
 import '../core/storage/vault.dart';
 import '../features/workspaces/navigation/domain/navigation_models.dart';
@@ -36,10 +37,12 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/',
       builder: (_, __) => Consumer(
-        builder: (_, ref, __) => ConsentGate(
-          hasExistingData: () async =>
-              (await ref.read(serviceProvider).listMeta()).isNotEmpty,
-          child: const RegistryScreen(),
+        builder: (_, ref, __) => WelcomeGate(
+          builder: (openVaultId) => ConsentGate(
+            hasExistingData: () async =>
+                (await ref.read(serviceProvider).listMeta()).isNotEmpty,
+            child: RegistryScreen(openOnStart: openVaultId),
+          ),
         ),
       ),
     ),

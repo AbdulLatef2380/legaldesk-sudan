@@ -1,3 +1,5 @@
+import 'package:legaldesk/core/design/typography.dart';
+import 'package:legaldesk/core/design/app_section.dart';
 import 'package:flutter/material.dart';
 
 import '../domain/government_procedures_models.dart';
@@ -11,11 +13,9 @@ class ProcedureDetailScreen extends StatelessWidget {
   static String _or(String? v) =>
       (v == null || v.trim().isEmpty) ? 'غير مسجل — يحتاج إلى تأكيد' : v.trim();
 
-  Widget _section(BuildContext context, String title, String body) => Card(
-        child: ListTile(
-          title: Text(title, style: Theme.of(context).textTheme.titleSmall),
-          subtitle: SelectableText(body),
-        ),
+  Widget _section(BuildContext context, String title, String body) => AppSection(
+        title: title,
+        child: SelectableText(body, style: AppType.legal(context)),
       );
 
   @override

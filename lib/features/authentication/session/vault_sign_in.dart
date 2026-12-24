@@ -35,9 +35,7 @@ Future<SignedInUser?> signInToVault(
 
   var users = await repo.listUsers();
   if (!users.any((u) => u.status == 'active' && u.role == AppRole.vaultOwner)) {
-    final name = await ask('اسم مالك الخزينة (أول مستخدم)');
-    if (name == null || name.trim().isEmpty) return null;
-    await repo.addUser(displayName: name, role: AppRole.vaultOwner);
+    await repo.addUser(displayName: 'المالك', role: AppRole.vaultOwner);
     users = await repo.listUsers();
     if (type == VaultType.courtRegistry && context.mounted) {
       await showDialog<void>(
@@ -98,6 +96,8 @@ Future<SignedInUser?> signInToVault(
     final pin = await ask('رمز ${chosen.displayName}', hide: true);
     if (pin == null) return null;
     await pins.verify(chosen.userId, pin.trim());
+  } else if (chosen.role == AppRole.vaultOwner && choices.length == 1) {
+    // مستخدم وحيد بلا رمز: الرمز اختياري.
   } else if (chosen.role == AppRole.vaultOwner &&
       !await pins.anyActiveOwnerHasPin()) {
     final pin = await ask('عيّن رمزاً لـ ${chosen.displayName} (6-12 رقماً)', hide: true);

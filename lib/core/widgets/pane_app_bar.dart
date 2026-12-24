@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 
 /// يعلم الشاشات بأنها معروضة داخل هيكل التنقل، الذي يملك شريط العنوان.
 class ShellScope extends InheritedWidget {
-  const ShellScope({super.key, required super.child});
+  const ShellScope({super.key, this.hasCreate = false, required super.child});
+
+  /// هل يعرض الهيكل زر «إنشاء»؟ عندها تُخفي الشاشات أزرار الإضافة المكررة.
+  final bool hasCreate;
+
+  static bool createProvided(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellScope>()?.hasCreate ?? false;
 
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ShellScope>() != null;
 
   @override
-  bool updateShouldNotify(ShellScope oldWidget) => false;
+  bool updateShouldNotify(ShellScope oldWidget) => hasCreate != oldWidget.hasCreate;
 }
 
 /// شريط عنوان عادي عند فتح الشاشة منفردة، ويُختصر داخل هيكل التنقل إلى

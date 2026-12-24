@@ -54,12 +54,12 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
                   'هذه ليست مراحل شكلية متسلسلة إلزامياً؛ قانون الإجراءات الجنائية لسنة 1991 '
                   'يفصل بين إجراءات البلاغ والتحري والنيابة والمحاكمة والطعن والتنفيذ. '
                   'تُسجَّل داخل النظام كأحداث واقعية مؤرخة.',
-                  style: TextStyle(fontSize: 13),
+                  style: TextStyle(fontSize: 14),
                 ),
                 const SizedBox(height: 12),
                 for (final term in CriminalProcedureEventType.values)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.only(bottom: 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -101,7 +101,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<CriminalSubCategory>(
+                DropdownButtonFormField<CriminalSubCategory>(icon: const Icon(AppIcons.expandMore), 
                   value: selected,
                   decoration: const InputDecoration(labelText: 'التصنيف الفرعي'),
                   items: [
@@ -219,7 +219,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
                     'إضافة حدث إجرائي جديد',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  DropdownButtonFormField<CriminalProcedureEventType>(
+                  DropdownButtonFormField<CriminalProcedureEventType>(icon: const Icon(AppIcons.expandMore), 
                     value: selectedTerm,
                     decoration: const InputDecoration(labelText: 'نوع الإجراء'),
                     items: [
@@ -232,7 +232,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
                   ),
                   Text(
                     selectedTerm.definitionAr,
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   TextField(
                     controller: descCtrl,
@@ -319,7 +319,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
                         _reload();
                       },
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     for (final c in CriminalSubCategory.values) ...[
                       FilterChip(
                         label: Text('${c.labelAr} (${stats[c.code] ?? 0})'),
@@ -329,7 +329,7 @@ class _CriminalCasesScreenState extends State<CriminalCasesScreen> {
                           _reload();
                         },
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                     ],
                   ],
                 ),

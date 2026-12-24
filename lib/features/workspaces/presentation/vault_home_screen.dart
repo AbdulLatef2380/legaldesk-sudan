@@ -1,3 +1,10 @@
+import '../../../core/design/app_expansion_tile.dart';
+import '../../library/library_screen.dart';
+import '../../../core/security/reauth_gate.dart';
+import '../../../core/backup/auto_backup.dart';
+import '../../../app/router.dart';
+import '../../../core/appearance/appearance.dart';
+import '../../settings/domain/settings_models.dart';
 import '../../vault_tools/more_tools_screen.dart';
 import 'package:legaldesk/features/court_cases/case_labels.dart';
 import 'package:legaldesk/core/widgets/illustrations.dart';
@@ -33,7 +40,10 @@ import '../../hearings/domain/models.dart';
 import '../../document_editor/domain/document_ast.dart';
 import '../../document_editor/presentation/unified_ocr_editor_screen.dart';
 import '../../dashboard/data/home_dashboard_repository.dart';
-import '../../dashboard/presentation/home_dashboard_screen.dart';
+import '../../dashboard/presentation/workspace_screen.dart';
+import '../navigation/domain/main_sections.dart';
+import '../../../core/widgets/pane_app_bar.dart';
+import 'screens/tasks_screen.dart';
 import '../../government_services/data/government_procedures_repository.dart';
 import '../../legal_library/data/library_files_repository.dart';
 import '../../legal_library/data/lessons_glossary_repository.dart';
@@ -194,7 +204,8 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if ((state == AppLifecycleState.paused ||
+    if (ReauthGate.lockEnabled &&
+        (state == AppLifecycleState.paused ||
             state == AppLifecycleState.detached) &&
         !MethodChannelSafService.busy &&
         !_busy &&
@@ -204,7 +215,13 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
   }
 
   Future<void> _createBackup() async {
-    final p = await askDialog(
+    // كلمة مرور النسخ المحفوظة تغني عن طلبها كل مرة.
+    final saved = await ProviderScope.containerOf(context, listen: false)
+        .read(serviceProvider)
+        .keys
+        .read(AutoBackup.passwordKey(widget.open.session.id));
+    if (!mounted) return;
+    final p = saved ?? await askDialog(
       context,
       'كلمة مرور النسخة الاحتياطية (8 أحرف على الأقل)',
       hide: true,
@@ -238,8 +255,8 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
     }
   }
 
-  void _openCaseDetail(String caseId, bool isArabic) {
-    Navigator.of(context).push(
+  Future<void> _openCaseDetail(String caseId, bool isArabic) {
+    return Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => CaseDetailUnifiedScreen(
           repository: _detailRepo,
@@ -292,7 +309,7 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
       if (choice == null || !mounted) return;
       if (choice != 0) matterId = choice;
     }
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => AddCaseDynamicScreen(
           repository: _intakeRepo,
@@ -326,104 +343,292 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
     if (id != null) await _categoriesRepo.assignToCase(caseId, id);
   }
 
-  Widget _sections(bool ar) {
+  void _openCaseTools(bool ar) {
     final o = widget.open;
-    final items = <(String, String, Widget Function())>[
-      (
-        'تصدير ملخص التقارير وفهرس الأرشيف',
-        'CSV export',
-        () => CsvExportScreen(open: o)
-      ),
-      ('أدوات إضافية', 'More tools', () => MoreToolsScreen(open: o)),
-      ('سجل التدقيق', 'Audit log', () => AuditLogScreen(db: o.db)),
-      (
-        'بحث القضايا والعملاء',
-        'Search',
-        () => RecordsSearchScreen(open: o, onOpenCase: (id) => _openCaseDetail(id, ar)),
-      ),
-      ('جنائية', 'Criminal', () => CriminalCasesScreen(open: o)),
-      ('مدنية', 'Civil', () => CivilCasesScreen(open: o)),
-      ('أحوال شخصية', 'Personal status', () => PersonalStatusScreen(open: o)),
-      ('إدارية', 'Administrative', () => AdministrativeCasesScreen(open: o)),
-      ('عقارات', 'Real estate', () => RealEstateScreen(open: o)),
-      ('الأطراف', 'Parties', () => CasePartiesScreen(open: o)),
-      ('الاختصاص', 'Jurisdiction', () => CourtsJurisdictionScreen(open: o)),
-      ('المسودات', 'Drafts', () => LegalDraftsEditorScreen(open: o)),
-      ('الأتعاب والمصروفات', 'Fees & Expenses', () => FeesExpensesScreen(open: o)),
-      (
-        'المحامون',
-        'Lawyers',
-        () => LawyersDirectoryScreen(
-              open: o,
-              onOpenCase: (id) => _openCaseDetail(id, ar),
-            ),
-      ),
-      ('لوحة مخصصة', 'Dashboard', () => CustomizableDashboardScreen(open: o)),
+    String t(String a, String e) => ar ? a : e;
+    final search = (
+      t('بحث القضايا والعملاء', 'Search cases and clients'),
+      AppIcons.search,
+      () => RecordsSearchScreen(
+          open: o, onOpenCase: (id) => _openCaseDetail(id, ar)),
+    );
+    final types = <(String, IconData, Widget Function())>[
+      (t('جنائية', 'Criminal'), AppIcons.folderOpen, () => CriminalCasesScreen(open: o)),
+      (t('مدنية', 'Civil'), AppIcons.handshakeOutlined, () => CivilCasesScreen(open: o)),
+      (t('أحوال شخصية', 'Personal status'), AppIcons.familyRestroom, () => PersonalStatusScreen(open: o)),
+      (t('إدارية', 'Administrative'), AppIcons.accountBalance, () => AdministrativeCasesScreen(open: o)),
+      (t('عقارات', 'Real estate'), AppIcons.homeWorkOutlined, () => RealEstateScreen(open: o)),
     ];
-    // أنواع القضايا ظاهرة دائماً، وبقية الأدوات في قائمة واحدة.
-    const categoryIcons = [
-      AppIcons.gavelOutlined,
-      AppIcons.handshakeOutlined,
-      AppIcons.familyRestroom,
-      AppIcons.accountBalance,
-      AppIcons.homeWorkOutlined,
+    final groups = <(String, List<(String, Widget Function())>)>[
+      (
+        t('الأشخاص والاختصاص', 'People and courts'),
+        [
+          (t('الأطراف', 'Parties'), () => CasePartiesScreen(open: o)),
+          (t('المحامون', 'Lawyers'), () => LawyersDirectoryScreen(
+                open: o,
+                onOpenCase: (id) => _openCaseDetail(id, ar),
+              )),
+          (t('الاختصاص', 'Jurisdiction'), () => CourtsJurisdictionScreen(open: o)),
+        ],
+      ),
+      (
+        t('العمل اليومي', 'Daily work'),
+        [
+          (t('المسودات', 'Drafts'), () => _templates()),
+          (t('الأتعاب والمصروفات', 'Fees & Expenses'), () => FeesExpensesScreen(open: o)),
+          (t('لوحة مخصصة', 'Dashboard'), () => CustomizableDashboardScreen(open: o)),
+        ],
+      ),
+      (
+        t('التقارير والمزيد', 'Reports and more'),
+        [
+          (t('تصدير ملخص التقارير وفهرس الأرشيف', 'CSV export'), () => CsvExportScreen(open: o)),
+          (t('سجل التدقيق', 'Audit log'), () => AuditLogScreen(db: o.db)),
+          (t('أدوات إضافية', 'More tools'), () => MoreToolsScreen(open: o)),
+        ],
+      ),
     ];
-    final categories = items.sublist(3, 8);
-    final tools = [...items.sublist(0, 3), ...items.sublist(8)];
-    void open(Widget Function() build) => Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => build()));
 
-    return Builder(
-      builder: (context) => Material(
-        color: context.palette.surface,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-          child: Row(children: [
-            for (var i = 0; i < categories.length; i++)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: ActionChip(
-                  avatar: Icon(categoryIcons[i], size: 18, color: context.palette.work),
-                  label: Text(ar ? categories[i].$1 : categories[i].$2),
-                  onPressed: () => open(categories[i].$3),
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) {
+        void open(Widget Function() build) {
+          Navigator.pop(sheet);
+          Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => build()));
+        }
+
+        return Directionality(
+          textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+          child: SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(16),
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => open(search.$3),
+                  icon: Icon(search.$2),
+                  label: Text(search.$1),
                 ),
-              ),
-            ActionChip(
-              avatar: const Icon(AppIcons.listAltOutlined, size: 18),
-              label: Text(ar ? 'كل الأدوات' : 'All tools'),
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (sheet) => SafeArea(
-                  child: ListView(
-                    shrinkWrap: true,
+                const SizedBox(height: 16),
+                Text(t('أنواع القضايا', 'Case types'),
+                    style: Theme.of(sheet).textTheme.titleSmall),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (label, icon, build) in types)
+                      ActionChip(
+                        avatar: Icon(icon),
+                        label: Text(label),
+                        onPressed: () => open(build),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                // الأدوات مطوية في ثلاث مجموعات بدل قائمة طويلة.
+                for (final (title, entries) in groups)
+                  AppExpansionTile(
+                    title: Text(title),
                     children: [
-                      for (final (arLabel, enLabel, build) in tools)
+                      for (final (label, build) in entries)
                         ListTile(
-                          title: Text(ar ? arLabel : enLabel),
+                          title: Text(label),
                           trailing: const Icon(AppIcons.chevronRight),
-                          onTap: () {
-                            Navigator.pop(sheet);
-                            open(build);
-                          },
+                          onTap: () => open(build),
                         ),
                     ],
                   ),
-                ),
-              ),
+              ],
             ),
-          ]),
+          ),
+        );
+      },
+    );
+  }
+
+  /// ما ينتظر التنفيذ عند فتح الشاشة التالية، من قائمة «إنشاء».
+  DocumentsAction? _pendingDocumentsAction;
+  NavDestinationId? _pendingCreate;
+
+  bool _takeCreate(NavDestinationId id) {
+    if (_pendingCreate != id) return false;
+    _pendingCreate = null;
+    return true;
+  }
+
+  Widget _editor(bool isArabic) {
+    final title = isArabic ? 'مسودة قانونية جديدة' : 'New Legal Draft';
+    return UnifiedOcrEditorScreen(
+      guard: widget.open.guard,
+      onSaveToVault: saveDraftToVault(widget.open),
+      open: widget.open,
+      draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
+      initialDocumentTitle: title,
+      initialAst: DocumentAst(title: title, blocks: const []),
+    );
+  }
+
+  bool _canOpen(NavDestinationId id) => RoleBasedNavigationResolver.canAccess(
+        id,
+        guard: _guard,
+        vaultType: widget.open.meta.type,
+      );
+
+  List<CreateAction> _createActions() {
+    final isArabic = appAppearance.value?.language != AppLanguage.english;
+    Future<NavDestinationId?> open(NavDestinationId id) async {
+      _pendingCreate = id;
+      return id;
+    }
+
+    return [
+      if (_canOpen(NavDestinationId.cases) && _guard.can(AppPermission.caseManage))
+        CreateAction(
+          labelAr: 'قضية جديدة',
+          labelEn: 'New case',
+          icon: AppIcons.folderOpen,
+          sections: const {MainSection.cases},
+          run: () async {
+            await _openNewCaseForm(isArabic);
+            return null;
+          },
+        ),
+      if (_guard.can(AppPermission.documentImport))
+        CreateAction(
+          labelAr: 'مستند',
+          labelEn: 'Document',
+          icon: AppIcons.noteAddOutlined,
+          sections: const {MainSection.documents, MainSection.library},
+          run: () async {
+            _pendingDocumentsAction = DocumentsAction.add;
+            return NavDestinationId.documents;
+          },
+        ),
+      if (_canOpen(NavDestinationId.editor))
+        CreateAction(
+          labelAr: 'مذكرة',
+          labelEn: 'Memo',
+          icon: AppIcons.editDocument,
+          sections: const {MainSection.documents},
+          run: () async {
+            await Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => _editor(isArabic)));
+            return null;
+          },
+        ),
+      if (_canOpen(NavDestinationId.hearings) && _guard.can(AppPermission.caseManage))
+        CreateAction(
+          labelAr: 'جلسة',
+          labelEn: 'Hearing',
+          icon: AppIcons.eventAvailable,
+          sections: const {MainSection.cases},
+          run: () => open(NavDestinationId.hearings),
+        ),
+      if (_guard.can(AppPermission.documentImport))
+        CreateAction(
+          labelAr: 'مسح ورقة',
+          labelEn: 'Scan paper',
+          icon: AppIcons.documentScannerOutlined,
+          sections: const {MainSection.documents},
+          run: () async {
+            _pendingDocumentsAction = DocumentsAction.scan;
+            return NavDestinationId.documents;
+          },
+        ),
+      // إضافات تخص التبويب المعروض.
+      if (_canOpen(NavDestinationId.clients) && _guard.can(AppPermission.clientCreate))
+        CreateAction(
+          labelAr: 'عميل جديد',
+          labelEn: 'New client',
+          icon: AppIcons.personAddAlt1,
+          paneId: NavDestinationId.clients.code,
+          run: () => open(NavDestinationId.clients),
+        ),
+      if (_canOpen(NavDestinationId.matters) && _guard.can(AppPermission.matterCreate))
+        CreateAction(
+          labelAr: 'ملف قانوني داخلي',
+          labelEn: 'Internal matter file',
+          icon: AppIcons.createNewFolderOutlined,
+          paneId: NavDestinationId.matters.code,
+          run: () => open(NavDestinationId.matters),
+        ),
+    ];
+  }
+
+  void _openTemplate(String title, DocumentAst ast) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UnifiedOcrEditorScreen(
+          guard: widget.open.guard,
+          onSaveToVault: saveDraftToVault(widget.open),
+          open: widget.open,
+          draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
+          initialDocumentTitle: title,
+          initialAst: ast,
         ),
       ),
     );
   }
+
+  /// النماذج الجاهزة للجميع، وتحرير المسودات لمن يدير القضايا.
+  Widget _templates() => LegalDraftsEditorScreen(
+        open: widget.open,
+        canDraft: _guard.can(AppPermission.caseManage),
+        onOpenTemplate: _openTemplate,
+      );
+
+  List<ShellPane> _libraryPanes() => [
+        ShellPane(
+            id: 'templates',
+            section: MainSection.library,
+            labelAr: 'القوالب',
+            labelEn: 'Templates',
+            requires: NavDestinationId.legalLibrary,
+            builder: (_, __) => _templates(),
+          ),
+        for (final (id, ar, en, kind) in const [
+          ('my_templates', 'قوالبي القانونية', 'My templates', LibraryKind.templates),
+          ('my_documents', 'مستنداتي', 'My documents', LibraryKind.documents),
+          ('images', 'الصور والعناصر', 'Images', LibraryKind.images),
+          ('signatures', 'التواقيع والأختام', 'Signatures', LibraryKind.signatures),
+          ('papers', 'الأوراق والخلفيات', 'Papers', LibraryKind.papers),
+          ('scans', 'المسوح الضوئية', 'Scans', LibraryKind.scans),
+        ])
+          ShellPane(
+            id: id,
+            section: MainSection.library,
+            labelAr: ar,
+            labelEn: en,
+            requires: kind == LibraryKind.templates
+                ? NavDestinationId.legalLibrary
+                : NavDestinationId.documents,
+            builder: (_, __) => LibraryScreen(
+                key: ValueKey(id),
+                open: widget.open,
+                kind: kind,
+                onOpenTemplate:
+                    _guard.can(AppPermission.caseManage) ? _openTemplate : null),
+          ),
+      ];
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_busy,
       child: MainNavigationShell(
+        createActions: _createActions(),
+        extraPanes: _libraryPanes(),
+        paneAction: (pane, isArabic) => pane == NavDestinationId.cases.code &&
+                _guard.can(AppPermission.caseManage)
+            ? IconButton(
+                tooltip: isArabic ? 'أنواع القضايا والأدوات' : 'Case types and tools',
+                icon: const Icon(AppIcons.tune),
+                onPressed: () => _openCaseTools(isArabic),
+              )
+            : null,
         appBarActions: [
           if (_guard.can(AppPermission.caseManage) ||
               _guard.can(AppPermission.documentImport))
@@ -433,23 +638,35 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
         vaultName: widget.open.meta.name,
         vaultType: widget.open.meta.type,
         guard: _guard,
-        initialDestination: widget.initialDestination,
+        initialDestination: widget.initialDestination ??
+            parseNavDestination(appAppearance.value?.defaultHomeSection),
+        initialArabic: appAppearance.value?.language != AppLanguage.english,
         onLockVault: () => Navigator.of(context).popUntil((r) => r.isFirst),
         destinationBuilder: (context, destination, isArabic, navigateTo) {
           switch (destination) {
             case NavDestinationId.dashboard:
-              return HomeDashboardScreen(
+              return WorkspaceScreen(
                 repository: _homeRepo,
-                initialArabic: isArabic,
-                onShortcutSelected: (s) =>
-                    navigateTo(RoleBasedNavigationResolver.mapShortcut(s)),
+                isArabic: isArabic,
+                showCases: _canOpen(NavDestinationId.cases),
+                onOpenCase: (id) => _openCaseDetail(id, isArabic),
+                onOpenReminders: () => navigateTo(NavDestinationId.reminders),
+                onOpenDocuments: () => navigateTo(NavDestinationId.documents),
+                onOpenTasks: _guard.can(AppPermission.taskManage)
+                    ? () => Navigator.of(context).push<void>(MaterialPageRoute(
+                        builder: (_) => TasksScreen(open: widget.open)))
+                    : null,
               );
             case NavDestinationId.clients:
-              return ClientsManagementScreen(open: widget.open);
+              return ClientsManagementScreen(
+                  open: widget.open,
+                  createOnOpen: _takeCreate(NavDestinationId.clients));
             case NavDestinationId.matters:
-              return MattersWorkflowScreen(open: widget.open);
+              return MattersWorkflowScreen(
+                  open: widget.open,
+                  createOnOpen: _takeCreate(NavDestinationId.matters));
             case NavDestinationId.cases:
-              final view = _CasesDirectoryView(
+              return _CasesDirectoryView(
                 caseRepo: _caseRepo,
                 isArabic: isArabic,
                 canCreate: _guard.can(AppPermission.caseManage),
@@ -458,33 +675,21 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
                 categories: _categoriesRepo,
                 onSetCategory: _setCaseCategory,
               );
-              if (!_guard.can(AppPermission.caseManage)) return view;
-              return Column(children: [
-                _sections(isArabic),
-                Expanded(child: view),
-              ]);
             case NavDestinationId.hearings:
-              return HearingsTimelineScreen(open: widget.open);
+              return HearingsTimelineScreen(
+                  open: widget.open,
+                  createOnOpen: _takeCreate(NavDestinationId.hearings));
             case NavDestinationId.documents:
-              return DocumentsSafScreen(open: widget.open);
+              final action = _pendingDocumentsAction;
+              _pendingDocumentsAction = null;
+              return DocumentsSafScreen(open: widget.open, initialAction: action);
             case NavDestinationId.reminders:
               return RemindersScreen(open: widget.open);
             case NavDestinationId.ocr:
               // الاستخراج يبدأ من مستند: من قائمته «استخراج النص (OCR)».
               return DocumentsSafScreen(open: widget.open);
             case NavDestinationId.editor:
-              return UnifiedOcrEditorScreen(
-                guard: widget.open.guard,
-                onSaveToVault: saveDraftToVault(widget.open),
-                open: widget.open,
- draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
-                initialDocumentTitle:
-                    isArabic ? 'مسودة قانونية جديدة' : 'New Legal Draft',
-                initialAst: DocumentAst(
-                  title: isArabic ? 'مسودة قانونية جديدة' : 'New Legal Draft',
-                  blocks: const [],
-                ),
-              );
+              return _editor(isArabic);
             case NavDestinationId.legalLibrary:
               return SudanLegalLibraryScreen(
                 lawsRepository: _lawsRepo,
@@ -494,20 +699,6 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
                 initialArabic: isArabic,
                 canSeedCatalog: _guard.can(AppPermission.caseManage) ||
                     _guard.role == AppRole.vaultOwner,
-                onOpenTemplate: (title, ast) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => UnifiedOcrEditorScreen(
-                        guard: widget.open.guard,
-                        onSaveToVault: saveDraftToVault(widget.open),
-                        open: widget.open,
- draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
-                        initialDocumentTitle: title,
-                        initialAst: ast,
-                      ),
-                    ),
-                  );
-                },
               );
             case NavDestinationId.archive:
               return ArchiveTrashScreen(open: widget.open);
@@ -521,7 +712,10 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
               return SettingsScreen(
                 repository: _settingsRepo,
                 guard: _guard,
-                extraTiles: vaultToolTiles(context, widget.open),
+                securityTiles: securityToolTiles(context, widget.open),
+                dataTiles: dataToolTiles(context, widget.open),
+                aboutTiles: aboutToolTiles(context),
+                backupTiles: autoBackupTiles(context, widget.open),
                 onCreateBackup: _createBackup,
                 onOpenUsersPermissions: () {
                   Navigator.of(context).push(
@@ -600,7 +794,7 @@ class _CasesDirectoryViewState extends State<_CasesDirectoryView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      floatingActionButton: widget.canCreate
+      floatingActionButton: widget.canCreate && !ShellScope.createProvided(context)
           ? FloatingActionButton.extended(
               onPressed: widget.onAddCase,
               icon: const Icon(AppIcons.add),
@@ -622,8 +816,8 @@ class _CasesDirectoryViewState extends State<_CasesDirectoryView> {
                   : 'No cases recorded yet.',
               hint: widget.canCreate
                   ? (widget.isArabic
-                      ? 'أضف أول قضية من زر «إضافة قضية».'
-                      : 'Add your first case with “New Case”.')
+                      ? 'أضف أول قضية من زر «إنشاء».'
+                      : 'Add your first case with “Create”.')
                   : null,
             );
           }

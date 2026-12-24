@@ -45,6 +45,9 @@ class PdfFont {
   /// يُسجَّل عند إقلاع التطبيق من الأصل assets/fonts.
   static PdfFont? instance;
 
+  /// خطوط إضافية بحسب اسم العائلة؛ غير المسجل يُرسم بالخط الأساسي.
+  static final Map<String, PdfFont> families = {};
+
   final Uint8List bytes;
   late final int unitsPerEm, ascent, descent;
   late final List<int> bbox;
@@ -56,15 +59,62 @@ class PdfFont {
   int width(int gid) => _widths[gid < _widths.length ? gid : _widths.length - 1];
 }
 
+/// موضع عنصر على ورقة، بالنقاط من أعلى الصفحة.
+typedef PdfBlockBox = ({
+  int block,
+  int page,
+  double top,
+  double bottom,
+  double left,
+  double width,
+});
+
 class UnicodePdfWriter {
   UnicodePdfWriter(this.font, this.page);
   final PdfFont font;
   final PageSetup page;
 
   final List<StringBuffer> _pages = [];
-  final Map<int, String> _used = {};
+  late final List<PdfFont> _fonts = [font];
+  final List<Map<int, String>> _used = [{}];
+  int _face = 0;
+
+  void useFamily(String family) {
+    final next = PdfFont.families[family] ?? font;
+    _face = _fonts.indexOf(next);
+    if (_face >= 0) return;
+    _fonts.add(next);
+    _used.add({});
+    _face = _fonts.length - 1;
+  }
   final List<(Uint8List, int, int, int)> _images = []; // بايتات، عرض، ارتفاع، قنوات
   double _y = 0;
+
+  /// رقم العنصر الجاري رسمه؛ -1 لما لا يقبل التحديد.
+  int tag = -1;
+  final Map<(int, int), (double, double)> _spans = {};
+  final Map<(int, int), (double, double)> _across = {}; // للصور: اليسار والعرض
+
+  List<PdfBlockBox> get boxes => [
+        for (final e in _spans.entries)
+          (
+            block: e.key.$1,
+            page: e.key.$2,
+            top: e.value.$1,
+            bottom: e.value.$2,
+            left: _across[e.key]?.$1 ?? page.margins.leftPt,
+            width: _across[e.key]?.$2 ?? _contentWidth,
+          ),
+      ];
+
+  void _mark(double fromY, double toY) {
+    if (tag < 0) return;
+    final top = page.pageHeightPt - fromY;
+    final bottom = page.pageHeightPt - toY;
+    _spans.update((tag, _pages.length - 1),
+        (s) => (s.$1 < top ? s.$1 : top, s.$2 > bottom ? s.$2 : bottom),
+        ifAbsent: () => (top, bottom));
+  }
 
   double get _contentWidth =>
       page.pageWidthPt - page.margins.leftPt - page.margins.rightPt;
@@ -75,7 +125,10 @@ class UnicodePdfWriter {
   }
 
   double _measure(List<ShapedUnit> units, double size) =>
-      units.fold<int>(0, (s, u) => s + font.width(font.glyph(u.code))) * size / 1000;
+      units.fold<int>(0,
+              (s, u) => s + _fonts[_face].width(_fonts[_face].glyph(u.code))) *
+          size /
+          1000;
 
   List<String> _wrap(String text, double size, double maxWidth) {
     final lines = <String>[];
@@ -142,15 +195,15 @@ class UnicodePdfWriter {
       final run = units.sublist(i, j);
       final hex = StringBuffer();
       for (final u in run) {
-        final g = font.glyph(u.code);
-        _used.putIfAbsent(g, () => u.source);
+        final g = _fonts[_face].glyph(u.code);
+        _used[_face].putIfAbsent(g, () => u.source);
         hex.write(g.toRadixString(16).padLeft(4, '0'));
       }
       final runWidth = _measure(run, size);
       final bold = style & RichMarkup.bold != 0;
       // الميل يُحاكى بإمالة مصفوفة النص لأن الخط المضمَّن بلا نسخة مائلة.
       final skew = style & RichMarkup.italic != 0 ? '0.2' : '0';
-      out.writeln('BT /F1 $size Tf ${bold ? '2 Tr ${size / 40} w' : '0 Tr'} '
+      out.writeln('BT /F${_face + 1} $size Tf ${bold ? '2 Tr ${size / 40} w' : '0 Tr'} '
           '1 0 $skew 1 ${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} Tm <$hex> Tj ET');
       if (style & RichMarkup.underline != 0) {
         out.writeln('0.5 w ${x.toStringAsFixed(2)} ${(y - 2).toStringAsFixed(2)} m '
@@ -171,6 +224,7 @@ class UnicodePdfWriter {
 
   /// يكرر الترويسة والتذييل ورقم الصفحة داخل هوامش كل صفحة.
   void stampPages({String? header, String? footer, required bool rtl}) {
+    useFamily('');
     const size = 10.0;
     for (var i = 0; i < _pages.length; i++) {
       void line(String source, double y) {
@@ -195,7 +249,10 @@ class UnicodePdfWriter {
 
   /// يرسم صورة JPEG بعرض مطلوب دون تجاوز مساحة المحتوى.
   void image(Uint8List jpeg, double widthPt,
-      {TextAlignMode align = TextAlignMode.center}) {
+      {TextAlignMode align = TextAlignMode.center,
+      (double, double)? at,
+      String? caption,
+      bool rtl = true}) {
     final info = jpegInfo(jpeg);
     if (info == null) return;
     final (pw, ph, channels) = info;
@@ -207,13 +264,33 @@ class UnicodePdfWriter {
       w = w * contentHeight / h;
       h = contentHeight;
     }
+    if (at != null) {
+      // صورة حرة: لا تزيح النص، ودمج Multiply يجعل بياض الختم شفافاً.
+      final extra = caption != null && caption.isNotEmpty ? 16.0 : 0.0;
+      final left = at.$1.clamp(0.0, page.pageWidthPt - w);
+      final top = at.$2.clamp(0.0, page.pageHeightPt - h - extra);
+      final bottom = page.pageHeightPt - top - h;
+      _images.add((jpeg, pw, ph, channels));
+      _pages.last.writeln('q /M gs ${w.toStringAsFixed(2)} 0 0 ${h.toStringAsFixed(2)} '
+          '${left.toStringAsFixed(2)} ${bottom.toStringAsFixed(2)} cm '
+          '/Im${_images.length - 1} Do Q');
+      if (extra > 0) {
+        final (text, styles) = RichMarkup.parse(caption!);
+        _draw(text, styles, left, w, bottom - 12, 10, TextAlignMode.center, rtl);
+      }
+      _mark(bottom + h, bottom - extra);
+      if (tag >= 0) _across[(tag, _pages.length - 1)] = (left, w);
+      return;
+    }
     if (_y - h < page.margins.bottomPt) newPage();
     _y -= h;
+    _mark(_y + h, _y);
     final x = switch (align) {
       TextAlignMode.left => page.margins.leftPt,
       TextAlignMode.right => page.margins.leftPt + _contentWidth - w,
       _ => page.margins.leftPt + (_contentWidth - w) / 2,
     };
+    if (tag >= 0) _across[(tag, _pages.length - 1)] = (x, w);
     _images.add((jpeg, pw, ph, channels));
     _pages.last.writeln('q ${w.toStringAsFixed(2)} 0 0 ${h.toStringAsFixed(2)} '
         '${x.toStringAsFixed(2)} ${_y.toStringAsFixed(2)} cm '
@@ -262,6 +339,7 @@ class UnicodePdfWriter {
         cursor = at + lines[i].length;
         if (_y - size * 1.5 < page.margins.bottomPt) newPage();
         _y -= size * 1.5;
+        _mark(_y + size * 1.2, _y - size * 0.3);
         // السطر الأخير من الفقرة لا يُمدد.
         _draw(lines[i], styles.sublist(at, cursor), page.margins.leftPt,
             _contentWidth, _y, size, align, rtl,
@@ -289,6 +367,7 @@ class UnicodePdfWriter {
       for (var l = 0; l < n; l++) {
         if (_y - size * 1.5 < page.margins.bottomPt) newPage();
         _y -= size * 1.5;
+        _mark(_y + size * 1.2, _y - size * 0.3);
         for (var i = 0; i < cells.length; i++) {
           if (l >= cells[i].length) continue;
           final col = rtl ? row.length - 1 - i : i;
@@ -318,43 +397,50 @@ class UnicodePdfWriter {
 
     void add(String s) => objects.add(ascii.encode(s));
 
-    // 1 catalog, 2 pages, 3..7 font, then page/content pairs.
+    // 1 catalog, 2 pages، ثم خمسة كائنات لكل خط، ثم أزواج الصفحة ومحتواها.
+    final firstPage = 3 + _fonts.length * 5;
     add('<< /Type /Catalog /Pages 2 0 R >>');
-    final kids = [for (var i = 0; i < _pages.length; i++) '${8 + i * 2} 0 R'].join(' ');
+    final kids = [for (var i = 0; i < _pages.length; i++) '${firstPage + i * 2} 0 R'].join(' ');
     add('<< /Type /Pages /Kids [$kids] /Count ${_pages.length} >>');
-    add('<< /Type /Font /Subtype /Type0 /BaseFont /DejaVuSans /Encoding /Identity-H '
-        '/DescendantFonts [4 0 R] /ToUnicode 7 0 R >>');
-    final widths = [for (final g in _used.keys) '$g [${font.width(g)}]'].join(' ');
-    add('<< /Type /Font /Subtype /CIDFontType2 /BaseFont /DejaVuSans '
-        '/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> '
-        '/FontDescriptor 5 0 R /CIDToGIDMap /Identity /W [$widths] >>');
-    add('<< /Type /FontDescriptor /FontName /DejaVuSans /Flags 4 /FontBBox [${font.bbox.join(' ')}] '
-        '/ItalicAngle 0 /Ascent ${font.ascent} /Descent ${font.descent} '
-        '/CapHeight ${font.ascent} /StemV 80 /FontFile2 6 0 R >>');
-    objects.add(stream(font.bytes, '/Length1 ${font.bytes.length} '));
-    final map = StringBuffer(
-        '/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n'
-        '/CMapName /U def /CMapType 2 def\n'
-        '1 begincodespacerange <0000> <FFFF> endcodespacerange\n');
     String h(int v) => v.toRadixString(16).padLeft(4, '0');
-    final entries = _used.entries.toList();
-    for (var i = 0; i < entries.length; i += 100) {
-      final chunk = entries.skip(i).take(100).toList();
-      map.writeln('${chunk.length} beginbfchar');
-      for (final e in chunk) {
-        map.writeln('<${h(e.key)}> <${e.value.codeUnits.map(h).join()}>');
+    for (var k = 0; k < _fonts.length; k++) {
+      final face = _fonts[k];
+      final base = 3 + k * 5;
+      final name = k == 0 ? 'DejaVuSans' : 'LegalFont$k';
+      add('<< /Type /Font /Subtype /Type0 /BaseFont /$name /Encoding /Identity-H '
+          '/DescendantFonts [${base + 1} 0 R] /ToUnicode ${base + 4} 0 R >>');
+      final widths = [for (final g in _used[k].keys) '$g [${face.width(g)}]'].join(' ');
+      add('<< /Type /Font /Subtype /CIDFontType2 /BaseFont /$name '
+          '/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> '
+          '/FontDescriptor ${base + 2} 0 R /CIDToGIDMap /Identity /W [$widths] >>');
+      add('<< /Type /FontDescriptor /FontName /$name /Flags 4 /FontBBox [${face.bbox.join(' ')}] '
+          '/ItalicAngle 0 /Ascent ${face.ascent} /Descent ${face.descent} '
+          '/CapHeight ${face.ascent} /StemV 80 /FontFile2 ${base + 3} 0 R >>');
+      objects.add(stream(face.bytes, '/Length1 ${face.bytes.length} '));
+      final map = StringBuffer(
+          '/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n'
+          '/CMapName /U def /CMapType 2 def\n'
+          '1 begincodespacerange <0000> <FFFF> endcodespacerange\n');
+      final entries = _used[k].entries.toList();
+      for (var i = 0; i < entries.length; i += 100) {
+        final chunk = entries.skip(i).take(100).toList();
+        map.writeln('${chunk.length} beginbfchar');
+        for (final e in chunk) {
+          map.writeln('<${h(e.key)}> <${e.value.codeUnits.map(h).join()}>');
+        }
+        map.writeln('endbfchar');
       }
-      map.writeln('endbfchar');
+      map.write('endcmap CMapName currentdict /CMap defineresource pop end end');
+      objects.add(stream(ascii.encode(map.toString())));
     }
-    map.write('endcmap CMapName currentdict /CMap defineresource pop end end');
-    objects.add(stream(ascii.encode(map.toString())));
-    final firstImage = 8 + _pages.length * 2;
+    final faces = [for (var k = 0; k < _fonts.length; k++) '/F${k + 1} ${3 + k * 5} 0 R'].join(' ');
+    final firstImage = firstPage + _pages.length * 2;
     final xobjects = _images.isEmpty
         ? ''
         : ' /XObject << ${[for (var i = 0; i < _images.length; i++) '/Im$i ${firstImage + i} 0 R'].join(' ')} >>';
     for (var i = 0; i < _pages.length; i++) {
       add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.pageWidthPt} ${page.pageHeightPt}] '
-          '/Resources << /Font << /F1 3 0 R >>$xobjects >> /Contents ${9 + i * 2} 0 R >>');
+          '/Resources << /Font << $faces >> /ExtGState << /M << /BM /Multiply >> >>$xobjects >> /Contents ${firstPage + 1 + i * 2} 0 R >>');
       objects.add(stream(ascii.encode(_pages[i].toString())));
     }
 

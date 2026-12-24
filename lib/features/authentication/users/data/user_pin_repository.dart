@@ -82,6 +82,21 @@ class UserPinRepository {
     await _write(userId, next, userId);
   }
 
+  /// يلغي المستخدم رمزه بعد إثباته.
+  Future<void> removeOwnPin(String userId, String current) async {
+    if (_db.sessionUserId != userId) {
+      throw const PermissionDeniedError('user.pin_change');
+    }
+    await verify(userId, current);
+    await _db.customStatement('DELETE FROM user_pins WHERE user_id = ?', [userId]);
+    await _db.logAudit(
+      action: 'user.pin_removed',
+      entityType: 'local_user',
+      entityId: userId,
+      actorId: userId,
+    );
+  }
+
   Future<void> _write(String userId, String pin, String actorId) async {
     validate(pin);
     final salt = SecretKeyData.random(length: 16).bytes;

@@ -131,7 +131,7 @@ class _NoticesArchiveScreenState extends State<NoticesArchiveScreen> {
                       trailing: widget.canManageNotices &&
                               (n.status == CourtNoticeStatus.issued ||
                                   n.status == CourtNoticeStatus.inTransit)
-                          ? PopupMenuButton<bool>(
+                          ? PopupMenuButton<bool>(icon: const Icon(AppIcons.moreVert), 
                               onSelected: (ok) => ok ? _served(n) : _failed(n),
                               itemBuilder: (_) => const [
                                 PopupMenuItem(value: true, child: Text('تم التبليغ')),

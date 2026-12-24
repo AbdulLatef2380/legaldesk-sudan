@@ -1,7 +1,10 @@
+import 'package:legaldesk/core/design/tokens.dart';
+import 'package:legaldesk/core/design/app_expansion_tile.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/theme/theme_mode_store.dart';
 import 'package:legaldesk/core/widgets/pane_app_bar.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
+import '../../workspaces/navigation/domain/navigation_models.dart';
 import 'package:flutter/material.dart';
 import '../../../core/permissions/rbac.dart';
 import '../data/settings_repository.dart';
@@ -20,10 +23,16 @@ class SettingsScreen extends StatefulWidget {
     this.onRestoreBackup,
     this.onOpenBackupRestore,
     this.onOpenUsersPermissions,
-    this.extraTiles = const [],
+    this.securityTiles = const [],
+    this.dataTiles = const [],
+    this.aboutTiles = const [],
+    this.backupTiles = const [],
   });
 
-  final List<Widget> extraTiles;
+  final List<Widget> securityTiles;
+  final List<Widget> dataTiles;
+  final List<Widget> aboutTiles;
+  final List<Widget> backupTiles;
 
   final SettingsRepository repository;
   final PermissionGuard guard;
@@ -128,7 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (!_loading && _draft != null)
               FilledButton.icon(
                 onPressed: _saving ? null : _save,
-                icon: const Icon(AppIcons.saveOutlined, size: 18),
+                icon: const Icon(AppIcons.saveOutlined, size: 20),
                 label: Text(_t('حفظ', 'Save')),
               ),
             const SizedBox(width: 8),
@@ -138,348 +147,265 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ? const Center(child: CircularProgressIndicator())
             : _error != null || _draft == null
                 ? Center(child: Text(_error ?? _t('لا توجد بيانات.', 'No data.')))
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isWide = constraints.maxWidth >= 800;
-                      final cards = [
-                        _buildLanguageAndThemeCard(_draft!),
-                        _buildCustomizationCard(_draft!),
-                        _buildSecurityCard(_draft!),
-                        if (widget.extraTiles.isNotEmpty) Card(child: Column(children: widget.extraTiles)),
-                        _buildBackupCard(_draft!),
-                      ];
-                      if (isWide) {
-                        return SingleChildScrollView(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  children: [
-                                    cards[0],
-                                    const SizedBox(height: 12),
-                                    cards[1],
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  children: [
-                                    cards[2],
-                                    const SizedBox(height: 12),
-                                    cards[3],
-                                  ],
-                                ),
-                              ),
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 720),
+                        child: Card(
+                          child: Column(children: [
+                            for (final (i, section) in _sections(_draft!).indexed) ...[
+                              if (i > 0) const Divider(),
+                              section,
                             ],
-                          ),
-                        );
-                      }
-                      return ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          for (final c in cards) ...[
-                            c,
-                            const SizedBox(height: 12),
-                          ],
-                        ],
-                      );
-                    },
+                          ]),
+                        ),
+                      ),
+                    ),
                   ),
       ),
     );
   }
 
-  Widget _buildLanguageAndThemeCard(AppSettingsModel s) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _cardHeader(
-                AppIcons.paletteOutlined,
-                _t('اللغة والمظهر والثيم', 'Language, Appearance & Theme'),
-              ),
-              const Divider(),
-              DropdownButtonFormField<AppLanguage>(
-                value: s.language,
-                decoration: InputDecoration(
-                  labelText: _t('لغة الواجهة', 'Interface Language'),
-                ),
-                items: [
-                  for (final lang in AppLanguage.values)
-                    DropdownMenuItem(
-                      value: lang,
-                      child: Text(lang.label(_isArabic)),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) _update(s.copyWith(language: v));
+  Widget _section(IconData icon, String ar, String en, List<Widget> children,
+          {bool open = false}) =>
+      AppExpansionTile(
+        leading: Icon(icon),
+        title: Text(_t(ar, en), style: const TextStyle(fontWeight: FontWeight.w600)),
+        initiallyExpanded: open,
+        maintainState: true,
+        childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      );
+
+  Widget _info(String title, String value) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(title),
+        subtitle: Text(value),
+      );
+
+  Widget _choice<V>(String title, V value, List<V> values,
+          String Function(V) label, ValueChanged<V>? onChanged) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: DropdownButtonFormField<V>(icon: const Icon(AppIcons.expandMore), 
+          value: value,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: title),
+          // القيمة المحفوظة تبقى ضمن القائمة ولو لم تكن من الخيارات المعتادة.
+          items: [
+            for (final v in {...values, value})
+              DropdownMenuItem(value: v, child: Text(label(v))),
+          ],
+          onChanged: onChanged == null
+              ? null
+              : (v) {
+                  if (v != null) onChanged(v);
                 },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<AppThemePreference>(
-                value: s.themePreference,
-                decoration: InputDecoration(
-                  labelText: _t('وضع الثيم', 'Theme Mode'),
-                ),
-                items: [
-                  for (final mode in AppThemePreference.values)
-                    DropdownMenuItem(
-                      value: mode,
-                      child: Text(mode.label(_isArabic)),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v == null) return;
-                  setThemeChoice(switch (v) {
-                    AppThemePreference.light => ThemeMode.light,
-                    AppThemePreference.dark => ThemeMode.dark,
-                    AppThemePreference.system => ThemeMode.system,
-                  });
-                  _update(s.copyWith(themePreference: v));
-                },
-              ),
-              const SizedBox(height: 12),
-              Text(_t('لون الأزرار والتحديد', 'Accent Color')),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final preset in ThemeColorPreset.defaults)
-                    ChoiceChip(
-                      label: Text(preset.label(_isArabic)),
-                      selected: s.primaryColorHex == preset.hex,
-                      onSelected: (_) =>
-                          _update(s.copyWith(primaryColorHex: preset.hex)),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: AppSettingsModel.supportedFonts.contains(s.fontFamily)
-                    ? s.fontFamily
-                    : 'Traditional Arabic',
-                decoration: InputDecoration(
-                  labelText: _t('نوع الخط', 'Font Family'),
-                ),
-                items: [
-                  for (final f in AppSettingsModel.supportedFonts)
-                    DropdownMenuItem(value: f, child: Text(f)),
-                ],
-                onChanged: (v) {
-                  if (v != null) _update(s.copyWith(fontFamily: v));
-                },
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '${_t('حجم الخط النسبي', 'Font Scale')}: ${s.fontScale.toStringAsFixed(1)}x',
-              ),
-              Slider(
-                min: 0.8,
-                max: 1.6,
-                divisions: 8,
-                value: s.fontScale,
-                onChanged: (v) => _update(s.copyWith(fontScale: v)),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t('الوضع المضغوط للقوائم', 'Compact List Layout')),
-                value: s.compactMode,
-                onChanged: (v) => _update(s.copyWith(compactMode: v)),
-              ),
-            ],
-          ),
         ),
       );
 
-  Widget _buildCustomizationCard(AppSettingsModel s) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _cardHeader(
-                AppIcons.tuneOutlined,
-                _t('التخصيص وسلوك البداية', 'Customization & Startup'),
-              ),
-              const Divider(),
-              DropdownButtonFormField<String>(
-                value: s.defaultHomeSection,
-                decoration: InputDecoration(
-                  labelText: _t('الشاشة الافتراضية عند الفتح', 'Default Landing Screen'),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'dashboard',
-                    child: Text(_t('لوحة التحكم', 'Dashboard')),
-                  ),
-                  DropdownMenuItem(
-                    value: 'cases',
-                    child: Text(_t('القضايا', 'Cases')),
-                  ),
-                  DropdownMenuItem(
-                    value: 'documents',
-                    child: Text(_t('المستندات', 'Documents')),
-                  ),
-                  DropdownMenuItem(
-                    value: 'reminders',
-                    child: Text(_t('التذكيرات', 'Reminders')),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v != null) _update(s.copyWith(defaultHomeSection: v));
-                },
-              ),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(AppIcons.badgeOutlined),
-                title: Text(_t('الدور الحالي', 'Current Role')),
-                subtitle: Text(widget.guard.role.labelAr),
-              ),
-            ],
-          ),
-        ),
+  Widget _switch(String title, bool value, ValueChanged<bool>? onChanged,
+          [String? note]) =>
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(title),
+        subtitle: note == null ? null : Text(note),
+        value: value,
+        onChanged: onChanged,
       );
 
-  Widget _buildSecurityCard(AppSettingsModel s) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _cardHeader(
-                AppIcons.securityOutlined,
-                _t('الأمان والخصوصية', 'Security & Privacy'),
-              ),
-              const Divider(),
-              if (!_canEditSecurity)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    _t(
-                      'تعديل سياسات الأمان يتطلب صلاحية إدارة المستخدمين أو مالك الخزينة.',
-                      'Security policy changes require user management permission.',
-                    ),
-                    style: const TextStyle(color: kHintGrey, fontSize: 12),
-                  ),
-                ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t('القفل التلقائي (دقائق)', 'Auto-Lock Timeout (min)')),
-                trailing: DropdownButton<int>(
-                  value: s.autoLockMinutes,
-                  items: const [1, 3, 5, 10, 15, 30, 60]
-                      .map((m) => DropdownMenuItem(value: m, child: Text('$m')))
-                      .toList(),
-                  onChanged: !_canEditSecurity
-                      ? null
-                      : (v) {
-                          if (v != null) _update(s.copyWith(autoLockMinutes: v));
-                        },
-                ),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t('حد محاولات الدخول الخاطئة', 'Failed Attempts Limit')),
-                trailing: DropdownButton<int>(
-                  value: s.failedAttemptsLimit,
-                  items: const [3, 5, 7, 10]
-                      .map((c) => DropdownMenuItem(value: c, child: Text('$c')))
-                      .toList(),
-                  onChanged: !_canEditSecurity
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            _update(s.copyWith(failedAttemptsLimit: v));
-                          }
-                        },
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t('منع لقطات الشاشة (FLAG_SECURE)', 'Screenshot Protection')),
-                value: s.screenshotProtection,
-                onChanged: !_canEditSecurity
-                    ? null
-                    : (v) => _update(s.copyWith(screenshotProtection: v)),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(AppIcons.verifiedUserOutlined),
-                title: Text(_t('سجل التدقيق غير القابل للتعديل', 'Immutable Audit Log')),
-                subtitle: Text(
-                  _t('مفعّل دائماً ولا يمكن تعطيله.', 'Always enabled (append-only).'),
-                ),
-              ),
-              if (widget.onOpenUsersPermissions != null) ...[
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _canEditSecurity ? widget.onOpenUsersPermissions : null,
-                  icon: const Icon(AppIcons.manageAccountsOutlined, size: 18),
-                  label: Text(
-                    _t('إدارة المستخدمين والصلاحيات والتفويض', 'Manage Users & Permissions'),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
+  void _customColor(AppSettingsModel s, String input) {
+    final hex = '#${input.trim().replaceFirst('#', '').toUpperCase()}';
+    final valid = RegExp(r'^#[0-9A-F]{6}$').hasMatch(hex);
+    // اللون الفاتح جداً يجعل نص الأزرار غير مقروء.
+    if (!valid ||
+        Color(0xFF000000 | int.parse(hex.substring(1), radix: 16))
+                .computeLuminance() >
+            0.35) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_t('أدخل لوناً داكناً بصيغة RRGGBB.',
+              'Enter a dark color as RRGGBB.'))));
+      return;
+    }
+    _update(s.copyWith(primaryColorHex: hex));
+  }
 
-  Widget _buildBackupCard(AppSettingsModel s) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _cardHeader(
-                AppIcons.backupOutlined,
-                _t('النسخ الاحتياطي والاستعادة', 'Backup & Restore'),
+  List<Widget> _sections(AppSettingsModel s) {
+    void Function(T)? when<T>(bool allowed, void Function(T) f) =>
+        allowed ? f : null;
+    return [
+      _section(AppIcons.paletteOutlined, 'المظهر والألوان والخلفية',
+          'Appearance', open: true, [
+        _choice<AppThemePreference>(_t('وضع الثيم', 'Theme mode'),
+            s.themePreference, AppThemePreference.values,
+            (v) => v.label(_isArabic), (v) {
+          setThemeChoice(switch (v) {
+            AppThemePreference.light => ThemeMode.light,
+            AppThemePreference.dark => ThemeMode.dark,
+            AppThemePreference.system => ThemeMode.system,
+          });
+          _update(s.copyWith(themePreference: v));
+        }),
+        const SizedBox(height: 8),
+        Text(_t('لون الأزرار والتحديد', 'Accent color')),
+        Wrap(spacing: 8, children: [
+          for (final c in ThemeColorPreset.defaults)
+            ChoiceChip(
+              avatar: CircleAvatar(
+                  backgroundColor: Color(
+                      0xFF000000 | int.parse(c.hex.substring(1), radix: 16))),
+              label: Text(c.label(_isArabic)),
+              selected: s.primaryColorHex == c.hex,
+              onSelected: (_) => _update(s.copyWith(primaryColorHex: c.hex)),
+            ),
+        ]),
+        TextFormField(
+          key: ValueKey(s.primaryColorHex),
+          initialValue: s.primaryColorHex,
+          textDirection: TextDirection.ltr,
+          decoration: InputDecoration(
+              labelText: _t('لون مخصص (ثم زر الإدخال)', 'Custom color (press enter)')),
+          onFieldSubmitted: (v) => _customColor(s, v),
+        ),
+        const SizedBox(height: 12),
+        Text(_t('خلفية الصفحات (تطبق فوراً)', 'Page background (instant)')),
+        ValueListenableBuilder<AppBackground>(
+          valueListenable: appBackground,
+          builder: (context, current, _) => Wrap(spacing: 8, children: [
+            for (final b in AppBackground.values)
+              ChoiceChip(
+                avatar: CircleAvatar(
+                    backgroundColor:
+                        Theme.of(context).brightness == Brightness.dark
+                            ? b.dark
+                            : b.light),
+                label: Text(_t(b.labelAr, b.labelEn)),
+                selected: current == b,
+                onSelected: (_) => setBackground(b),
               ),
-              const Divider(),
-              Text(
-                '${_t('ملف التشفير', 'Encryption Profile')}: ${SettingsRepository.defaultEncryptionProfile}',
-                style: const TextStyle(fontSize: 12, color: kHintGrey),
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t('نسخ احتياطي محلي تلقائي', 'Auto Local Backup')),
-                value: s.autoBackupEnabled,
-                onChanged: !_canManageBackup
-                    ? null
-                    : (v) => _update(s.copyWith(autoBackupEnabled: v)),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t('التحقق التلقائي بعد الإنشاء', 'Verify After Create')),
-                value: s.backupVerifyAfterCreate,
-                onChanged: !_canManageBackup
-                    ? null
-                    : (v) => _update(s.copyWith(backupVerifyAfterCreate: v)),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_t('الاحتفاظ بآخر (نسخ)', 'Retention Count')),
-                trailing: DropdownButton<int>(
-                  value: s.backupRetentionCount,
-                  items: const [3, 5, 10, 15, 30]
-                      .map((c) => DropdownMenuItem(value: c, child: Text('$c')))
-                      .toList(),
-                  onChanged: !_canManageBackup
-                      ? null
-                      : (v) {
-                          if (v != null) {
-                            _update(s.copyWith(backupRetentionCount: v));
-                          }
-                        },
-                ),
-              ),
+          ]),
+        ),
+        _choice<String>(
+            _t('خط الواجهة', 'Interface font'),
+            s.fontFamily == 'System' ? 'System' : AppFonts.ui,
+            const [AppFonts.ui, 'System'],
+            (v) => v == 'System' ? _t('خط الجهاز', 'Device font') : 'IBM Plex Sans Arabic',
+            (v) => _update(s.copyWith(fontFamily: v))),
+        const SizedBox(height: 8),
+        Text('${_t('حجم الخط', 'Font size')}: ${s.fontScale.toStringAsFixed(1)}x'),
+        Slider(
+          min: 0.8,
+          max: 1.6,
+          divisions: 8,
+          value: s.fontScale,
+          onChanged: (v) => _update(s.copyWith(fontScale: v)),
+        ),
+        _switch(_t('قوائم مضغوطة', 'Compact lists'), s.compactMode,
+            (v) => _update(s.copyWith(compactMode: v))),
+      ]),
+      _section(AppIcons.language, 'اللغة وبدء التشغيل', 'Language & startup', [
+        _choice<AppLanguage>(_t('اللغة', 'Language'), s.language,
+            AppLanguage.values, (v) => v.label(_isArabic),
+            (v) => _update(s.copyWith(language: v))),
+        _choice<String>(
+            _t('الشاشة الأولى عند فتح الخزينة', 'Start screen'),
+            s.defaultHomeSection,
+            const ['dashboard', 'cases', 'documents', 'reminders'],
+            (v) => NavDestinationId.values
+                .firstWhere((d) => d.code == v,
+                    orElse: () => NavDestinationId.dashboard)
+                .label(_isArabic),
+            (v) => _update(s.copyWith(defaultHomeSection: v))),
+        _info(_t('الدور الحالي', 'Current role'), widget.guard.role.labelAr),
+        Text(_t('تسري اللغة والشاشة الأولى عند فتح الخزينة من جديد.',
+            'Language and start screen apply next time you open the vault.')),
+      ]),
+      _section(AppIcons.securityOutlined, 'الحماية والأمان', 'Security', [
+        if (!_canEditSecurity)
+          Text(_t('تعديل سياسات الأمان يتطلب صلاحية إدارة المستخدمين.',
+              'Changing security policy requires user management permission.')),
+        _choice<int>(_t('القفل التلقائي (دقائق)', 'Auto-lock (minutes)'),
+            s.autoLockMinutes, const [1, 3, 5, 10, 15, 30, 60], (v) => '$v',
+            when(_canEditSecurity, (v) => _update(s.copyWith(autoLockMinutes: v)))),
+        _choice<int>(_t('حد محاولات الدخول الخاطئة', 'Failed attempts limit'),
+            s.failedAttemptsLimit, const [3, 5, 7, 10], (v) => '$v',
+            when(_canEditSecurity, (v) => _update(s.copyWith(failedAttemptsLimit: v)))),
+        _switch(_t('منع لقطات الشاشة', 'Block screenshots'), s.screenshotProtection,
+            when(_canEditSecurity, (v) => _update(s.copyWith(screenshotProtection: v)))),
+        ...widget.securityTiles,
+        if (widget.onOpenUsersPermissions != null)
+          ListTile(
+            leading: const Icon(AppIcons.manageAccountsOutlined),
+            title: Text(_t('المستخدمون والصلاحيات', 'Users & permissions')),
+            enabled: _canEditSecurity,
+            onTap: widget.onOpenUsersPermissions,
+          ),
+        _info(_t('سجل التدقيق', 'Audit log'),
+            _t('مفعّل دائماً ولا يمكن تعطيله.', 'Always on.')),
+      ]),
+      _section(AppIcons.lockOutline, 'التشفير', 'Encryption', [
+        Text(_t('للعرض فقط: هذه القيم ثابتة في التطبيق.',
+            'Read only: these values are fixed.')),
+        _info(_t('الملفات', 'Files'), 'AES-256-GCM'),
+        _info(_t('اشتقاق المفتاح من كلمة المرور', 'Password key derivation'),
+            'Argon2id · 19 MiB · 2 iterations'),
+        _info(_t('قاعدة البيانات', 'Database'),
+            'SQLite3 Multiple Ciphers · HKDF-SHA256'),
+        _info(_t('حفظ المفتاح المغلف', 'Wrapped key storage'),
+            _t('المخزن الآمن للجهاز', 'Device secure storage')),
+        _info(_t('النسخ الاحتياطية', 'Backups'),
+            SettingsRepository.defaultEncryptionProfile),
+      ]),
+      _buildBackupCard(s),
+      if (widget.dataTiles.isNotEmpty)
+        _section(AppIcons.folderOpen, 'البيانات والأرشفة', 'Data & archive',
+            widget.dataTiles),
+      if (widget.aboutTiles.isNotEmpty)
+        _section(AppIcons.infoOutline, 'حول التطبيق', 'About', widget.aboutTiles),
+    ];
+  }
+
+  Widget _buildBackupCard(AppSettingsModel s) => _section(
+          AppIcons.backupOutlined, 'النسخ الاحتياطي والاستعادة', 'Backup & restore', [
+        _switch(
+            _t('نسخ تلقائي', 'Auto backup'),
+            s.autoBackupEnabled,
+            _canManageBackup
+                ? (v) => _update(s.copyWith(autoBackupEnabled: v))
+                : null,
+            _t('عند فتح الخزينة إذا حان الموعد. تبقى النسخة داخل التطبيق فقط.',
+                'Runs on vault open when due. Stored inside the app only.')),
+        Text('${_t('كل كم يوم (للنسخ والتذكير)', 'Interval in days')}: ${s.autoBackupIntervalDays}'),
+        Slider(
+          min: 1,
+          max: 90,
+          divisions: 89,
+          label: '${s.autoBackupIntervalDays}',
+          value: s.autoBackupIntervalDays.clamp(1, 90).toDouble(),
+          onChanged: _canManageBackup
+              ? (v) => _update(s.copyWith(autoBackupIntervalDays: v.round()))
+              : null,
+        ),
+        Text('${_t('عدد النسخ التلقائية المحتفظ بها', 'Auto backups kept')}: ${s.backupRetentionCount}'),
+        Slider(
+          min: 1,
+          max: 30,
+          divisions: 29,
+          label: '${s.backupRetentionCount}',
+          value: s.backupRetentionCount.clamp(1, 30).toDouble(),
+          onChanged: _canManageBackup
+              ? (v) => _update(s.copyWith(backupRetentionCount: v.round()))
+              : null,
+        ),
+        _switch(
+            _t('فحص سلامة الملف بعد إنشائه', 'Check file integrity after creating'),
+            s.backupVerifyAfterCreate,
+            _canManageBackup
+                ? (v) => _update(s.copyWith(backupVerifyAfterCreate: v))
+                : null),
+        ...widget.backupTiles,
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -487,23 +413,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   FilledButton.icon(
                     onPressed: _canManageBackup ? widget.onCreateBackup : null,
-                    icon: const Icon(AppIcons.lockOutline, size: 18),
+                    icon: const Icon(AppIcons.lockOutline, size: 20),
                     label: Text(_t('إنشاء نسخة مشفرة', 'Create Encrypted Backup')),
                   ),
                   OutlinedButton.icon(
                     onPressed: _canManageBackup ? widget.onVerifyBackup : null,
-                    icon: const Icon(AppIcons.factCheckOutlined, size: 18),
+                    icon: const Icon(AppIcons.factCheckOutlined, size: 20),
                     label: Text(_t('فحص نسخة', 'Verify Backup')),
                   ),
                   OutlinedButton.icon(
                     onPressed: _canManageBackup ? widget.onRestoreBackup : null,
-                    icon: const Icon(AppIcons.restoreOutlined, size: 18),
+                    icon: const Icon(AppIcons.restoreOutlined, size: 20),
                     label: Text(_t('استعادة', 'Restore')),
                   ),
                   if (widget.onOpenBackupRestore != null)
                     FilledButton.tonalIcon(
                       onPressed: _canManageBackup ? widget.onOpenBackupRestore : null,
-                      icon: const Icon(AppIcons.verifiedOutlined, size: 18),
+                      icon: const Icon(AppIcons.verifiedOutlined, size: 20),
                       label: Text(_t('إدارة النسخ والتحقق (SHA-256)', 'Backup & SHA-256 Screen')),
                     ),
                 ],
@@ -511,7 +437,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 12),
               Text(
                 _t('سجل النسخ الاحتياطية الحديثة', 'Recent Backup History'),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
               if (_history.isEmpty)
                 Padding(
@@ -526,7 +452,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(AppIcons.archiveOutlined, size: 18),
+                    leading: const Icon(AppIcons.archiveOutlined, size: 20),
                     title: Text(entry.fileName),
                     subtitle: Text(
                       '${entry.status.label(_isArabic)} • v${entry.schemaVersion} • ${entry.sizeBytes} B',
@@ -535,24 +461,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       entry.createdAt.length >= 10
                           ? entry.createdAt.substring(0, 10)
                           : entry.createdAt,
-                      style: const TextStyle(fontSize: 11, color: kHintGrey),
+                      style: const TextStyle(fontSize: 12, color: kHintGrey),
                     ),
                   ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _cardHeader(IconData icon, String title) => Row(
-        children: [
-          Icon(icon, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
-          ),
-        ],
-      );
+      ]);
 }

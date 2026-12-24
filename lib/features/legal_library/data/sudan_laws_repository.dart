@@ -261,6 +261,16 @@ class SudanLawsRepository {
     } on FormatException {
       throw const ValidationError('الملف ليس JSON صالحاً بترميز UTF-8.');
     }
+    if (data is Map && data['packages'] is List) {
+      var added = 0;
+      var skipped = 0;
+      for (final p in data['packages'] as List) {
+        final r = await importPackage(utf8.encode(jsonEncode(p)));
+        added += r.added;
+        skipped += r.skipped;
+      }
+      return (added: added, skipped: skipped);
+    }
     if (data is! Map || data['source'] is! Map || data['articles'] is! List) {
       throw const ValidationError('بنية الحزمة غير صحيحة.');
     }
@@ -295,7 +305,7 @@ class SudanLawsRepository {
         'SELECT instrument_id FROM legal_instruments WHERE instrument_id = ?',
         variables: [Variable.withString(instrumentId)],
       ).getSingleOrNull();
-      if (instrument == null) throw const ValidationError('معرّف القانون غير معروف.');
+      
 
       final sourceId = newUuidV4();
       await _db.customInsert(
@@ -311,6 +321,28 @@ class SudanLawsRepository {
           Variable.withString(hash),
         ],
       );
+
+      if (instrument == null) {
+        final info = data is Map ? data['instrument'] : null;
+        if (info is! Map || text(info, 'title').isEmpty) {
+          throw const ValidationError('معرّف القانون غير معروف.');
+        }
+        await _db.customInsert(
+          'INSERT INTO legal_instruments(instrument_id, source_id, instrument_type, '
+          'official_title, year, jurisdiction, status_note, created_at) '
+          'VALUES (?,?,?,?,?,?,?,?)',
+          variables: [
+            Variable.withString(instrumentId),
+            Variable.withString(sourceId),
+            Variable.withString('statute'),
+            Variable.withString(text(info, 'title')),
+            Variable.withString(text(info, 'year')),
+            Variable.withString('السودان'),
+            Variable.withString('مستورد — تحقق من التعديلات'),
+            Variable.withString(nowUtcIso()),
+          ],
+        );
+      }
 
       for (final item in articles) {
         final no = digits(text(item, 'no'));

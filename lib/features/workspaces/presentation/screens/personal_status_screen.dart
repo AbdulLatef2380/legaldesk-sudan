@@ -55,7 +55,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<PersonalStatusSubCategory>(
+                DropdownButtonFormField<PersonalStatusSubCategory>(icon: const Icon(AppIcons.expandMore), 
                   value: selected,
                   decoration: const InputDecoration(labelText: 'التصنيف الفرعي'),
                   items: [
@@ -66,7 +66,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
                     if (v != null) setInner(() => selected = v);
                   },
                 ),
-                DropdownButtonFormField<ApplicableRuleContext>(
+                DropdownButtonFormField<ApplicableRuleContext>(icon: const Icon(AppIcons.expandMore), 
                   value: ruleContext,
                   decoration: const InputDecoration(
                     labelText: 'القواعد المرجعية (بحسب الحالة والأطراف)',
@@ -179,7 +179,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
                         _reload();
                       },
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     for (final c in PersonalStatusSubCategory.values) ...[
                       FilterChip(
                         label: Text('${c.labelAr} (${stats[c.code] ?? 0})'),
@@ -189,7 +189,7 @@ class _PersonalStatusScreenState extends State<PersonalStatusScreen> {
                           _reload();
                         },
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                     ],
                   ],
                 ),

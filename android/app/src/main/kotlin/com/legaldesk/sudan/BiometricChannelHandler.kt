@@ -2,6 +2,7 @@ package com.legaldesk.sudan
 
 import android.app.Activity
 import android.content.DialogInterface
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
@@ -13,7 +14,9 @@ class BiometricChannelHandler(private val activity: Activity) {
     fun register(messenger: BinaryMessenger) {
         MethodChannel(messenger, "com.legaldesk.sudan/biometric")
             .setMethodCallHandler { call, result ->
-                if (call.method != "authenticate") {
+                if (call.method == "status") {
+                    result.success(status())
+                } else if (call.method != "authenticate") {
                     result.notImplemented()
                 } else if (Build.VERSION.SDK_INT < 28) {
                     result.success(false)
@@ -21,6 +24,21 @@ class BiometricChannelHandler(private val activity: Activity) {
                     authenticate(result)
                 }
             }
+    }
+
+    /** ok | none_enrolled | unavailable */
+    @Suppress("DEPRECATION")
+    private fun status(): String {
+        if (Build.VERSION.SDK_INT < 28) return "unavailable"
+        // أندرويد 9 لا يوفر الفحص المسبق؛ نافذة النظام تتولى الأمر.
+        if (Build.VERSION.SDK_INT < 29) return "ok"
+        val manager = activity.getSystemService(BiometricManager::class.java)
+            ?: return "unavailable"
+        return when (manager.canAuthenticate()) {
+            BiometricManager.BIOMETRIC_SUCCESS -> "ok"
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "none_enrolled"
+            else -> "unavailable"
+        }
     }
 
     @android.annotation.TargetApi(28)
@@ -35,9 +53,9 @@ class BiometricChannelHandler(private val activity: Activity) {
             val executor = activity.mainExecutor
             BiometricPrompt.Builder(activity)
                 .setTitle("LegalDesk Sudan")
-                .setSubtitle("تأكيد هوية مالك الخزينة")
+                .setSubtitle("المس مستشعر البصمة للمتابعة")
                 .setNegativeButton(
-                    "استخدام الرمز",
+                    "استخدام كلمة المرور",
                     executor,
                     DialogInterface.OnClickListener { _, _ -> finish(false) },
                 )

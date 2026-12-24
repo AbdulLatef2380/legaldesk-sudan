@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/app_button.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../core/storage/saf_service.dart';
@@ -112,7 +113,10 @@ class _LibraryFilesTabState extends State<LibraryFilesTab> {
         content: Text('سيُحذف «${f.title}» وملاحظاته نهائياً، ولا يمكن التراجع.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
-          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
+          TextButton(
+              style: AppButtonStyles.dangerText(d),
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('حذف')),
         ],
       ),
     );
@@ -143,7 +147,7 @@ class _LibraryFilesTabState extends State<LibraryFilesTab> {
                   '${f.notes.isEmpty ? '' : '\nملاحظات: ${f.notes}'}',
                 ),
                 onTap: () => _open(f),
-                trailing: PopupMenuButton<String>(
+                trailing: PopupMenuButton<String>(icon: const Icon(AppIcons.moreVert), 
                   onSelected: (v) => switch (v) {
                     'notes' => _notes(f.id),
                     'review' => _review(f),

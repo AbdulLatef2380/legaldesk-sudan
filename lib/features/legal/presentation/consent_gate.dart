@@ -22,9 +22,6 @@ class ConsentGate extends ConsumerStatefulWidget {
 class _ConsentGateState extends ConsumerState<ConsentGate> {
   bool? _passed;
   bool _canPostpone = false;
-  bool _terms = false;
-  bool _privacy = false;
-
   @override
   void initState() {
     super.initState();
@@ -71,38 +68,67 @@ class _ConsentGateState extends ConsumerState<ConsentGate> {
     return rtlPage(Scaffold(
       appBar: AppBar(title: const Text('الشروط والخصوصية')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('التطبيق أداة مساعدة وليس جهة رسمية ولا بديلاً عن المحامي. اقرأ الوثائق ثم وافق.'),
-        for (final doc in kLegalDocuments)
-          ListTile(
-            title: Text(doc.title),
-            trailing: const Icon(AppIcons.openInNew),
-            onTap: () => openPage(context, LegalDocumentScreen(doc)),
-          ),
-        CheckboxListTile(
-          key: const Key('consent_terms'),
-          value: _terms,
-          onChanged: (v) => setState(() => _terms = v ?? false),
-          title: const Text('قرأت شروط الاستخدام وإخلاء المسؤولية وأوافق عليها'),
+        ConsentForm(
+          onAccept: _accept,
+          onPostpone:
+              _canPostpone ? () => setState(() => _passed = true) : null,
         ),
-        CheckboxListTile(
-          key: const Key('consent_privacy'),
-          value: _privacy,
-          onChanged: (v) => setState(() => _privacy = v ?? false),
-          title: const Text('قرأت سياسة الخصوصية وأوافق عليها'),
-        ),
-        const SizedBox(height: 12),
-        FilledButton(
-          key: const Key('consent_accept'),
-          onPressed: _terms && _privacy ? _accept : null,
-          child: const Text('موافقة ومتابعة'),
-        ),
-        if (_canPostpone)
-          TextButton(
-            key: const Key('consent_postpone'),
-            onPressed: () => setState(() => _passed = true),
-            child: const Text('متابعة إلى بياناتي دون موافقة الآن'),
-          ),
       ]),
     ));
   }
+}
+
+/// نص الموافقة وخاناتها، مشترك بين البوابة وترحيب أول تشغيل.
+class ConsentForm extends StatefulWidget {
+  const ConsentForm(
+      {super.key, required this.onAccept, this.onPostpone, this.busy = false});
+  final VoidCallback onAccept;
+  final VoidCallback? onPostpone;
+  final bool busy;
+
+  @override
+  State<ConsentForm> createState() => _ConsentFormState();
+}
+
+class _ConsentFormState extends State<ConsentForm> {
+  bool _terms = false;
+  bool _privacy = false;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('التطبيق أداة مساعدة وليس جهة رسمية ولا بديلاً عن المحامي. اقرأ الوثائق ثم وافق.'),
+          for (final doc in kLegalDocuments)
+            ListTile(
+              title: Text(doc.title),
+              trailing: const Icon(AppIcons.openInNew),
+              onTap: () => openPage(context, LegalDocumentScreen(doc)),
+            ),
+          CheckboxListTile(
+            key: const Key('consent_terms'),
+            value: _terms,
+            onChanged: (v) => setState(() => _terms = v ?? false),
+            title: const Text('قرأت شروط الاستخدام وإخلاء المسؤولية وأوافق عليها'),
+          ),
+          CheckboxListTile(
+            key: const Key('consent_privacy'),
+            value: _privacy,
+            onChanged: (v) => setState(() => _privacy = v ?? false),
+            title: const Text('قرأت سياسة الخصوصية وأوافق عليها'),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            key: const Key('consent_accept'),
+            onPressed: _terms && _privacy && !widget.busy ? widget.onAccept : null,
+            child: Text(widget.busy ? 'جارٍ تجهيز مساحتك...' : 'موافقة ومتابعة'),
+          ),
+          if (widget.onPostpone != null)
+            TextButton(
+              key: const Key('consent_postpone'),
+              onPressed: widget.onPostpone,
+              child: const Text('متابعة إلى بياناتي دون موافقة الآن'),
+            ),
+        ],
+      );
 }

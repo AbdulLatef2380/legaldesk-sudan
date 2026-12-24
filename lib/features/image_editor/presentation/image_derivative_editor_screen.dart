@@ -1,3 +1,6 @@
+import 'package:legaldesk/core/design/app_button.dart';
+import '../data/page_detector.dart';
+import '../../../core/theme/device_prefs.dart';
 import '../../ocr/domain/ocr_engine.dart';
 import '../../ocr/data/tesseract_ocr_and_benchmark.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
@@ -25,6 +28,7 @@ import '../data/image_derivative_repository.dart';
 import '../domain/image_annotation_models.dart';
 import 'image_overlays.dart';
 import 'signature_tools.dart';
+import 'signature_library.dart';
 
 typedef _Op = RawRgbaImage Function(RawRgbaImage src);
 
@@ -345,6 +349,10 @@ class _ImageDerivativeEditorScreenState
     }
     final edited = await _askText(a);
     if (edited == null || !mounted) return;
+    if (edited.$1.isEmpty) {
+      setState(() => _annotations.removeAt(i));
+      return;
+    }
     setState(() => _annotations[i] = _with(a, text: edited.$1, size: edited.$2, color: edited.$3));
   }
 
@@ -362,12 +370,18 @@ class _ImageDerivativeEditorScreenState
     );
     if (ok != true || !mounted) return;
     try {
-      ui.Image? picture;
-      if (signature) {
-        picture = await drawSignature(context);
-      } else {
-        final picked = await const MethodChannelSafService().pickDocument();
-        if (picked != null) picture = await stampFromBytes(picked.bytes);
+      final kind = signature ? 'توقيع' : 'ختم';
+      var (picture, createNew) = await pickSavedStamp(context, widget.open, kind);
+      if (createNew && mounted) {
+        if (signature) {
+          picture = await drawSignature(context);
+        } else {
+          final picked = await const MethodChannelSafService().pickDocument();
+          if (picked != null) picture = await stampFromBytes(picked.bytes);
+        }
+        if (picture != null && mounted) {
+          await offerToSaveStamp(context, widget.open, kind, picture);
+        }
       }
       if (picture == null || !mounted) return;
       final id = newUuidV4();
@@ -386,6 +400,9 @@ class _ImageDerivativeEditorScreenState
       }
     }
   }
+
+  // حافظة داخلية لنقل النص بين الأوراق؛ لا تخرج من التطبيق ولا تنتقل بين الخزائن.
+  static (Object, String)? _clip;
 
   Future<(String, double, String)?> _askText([ImageAnnotation? old]) {
     final input = TextEditingController(text: old?.text);
@@ -424,6 +441,29 @@ class _ImageDerivativeEditorScreenState
             ),
           ),
           actions: [
+            if (_clip != null && identical(_clip!.$1, widget.open.db))
+              TextButton(
+                  onPressed: () => input.text = '${input.text}${_clip!.$2}',
+                  child: const Text('لصق')),
+            TextButton(
+                onPressed: () {
+                  if (input.text.trim().isNotEmpty) {
+                    set(() => _clip = (widget.open.db, input.text.trim()));
+                  }
+                },
+                child: const Text('نسخ')),
+            if (old != null) ...[
+              TextButton(
+                  onPressed: () {
+                    if (input.text.trim().isNotEmpty) _clip = (widget.open.db, input.text.trim());
+                    Navigator.pop(d, ('', size, color));
+                  },
+                  child: const Text('قص')),
+              TextButton(
+                  style: AppButtonStyles.dangerText(d),
+                  onPressed: () => Navigator.pop(d, ('', size, color)),
+                  child: const Text('حذف')),
+            ],
             TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
             FilledButton(
               onPressed: () {
@@ -449,7 +489,15 @@ class _ImageDerivativeEditorScreenState
       final jpeg = await const ImageImportService().toJpeg(png);
       final font = PdfFont.instance;
       if (font == null) throw const ValidationError('خط الطباعة غير محمَّل.');
-      const page = PageSetup(margins: PageMargins(topPt: 18, rightPt: 18, bottomPt: 18, leftPt: 18));
+      // الورقة الفارغة تُطبع بمقاسها المسجل في اسمها، وغيرها على A4.
+      final mm = RegExp(r'^ورقة-(\d+)x(\d+)mm-').firstMatch(widget.originalName);
+      final page = mm == null
+          ? const PageSetup(margins: PageMargins(topPt: 18, rightPt: 18, bottomPt: 18, leftPt: 18))
+          : PageSetup(
+              pageWidthPt: int.parse(mm[1]!) * 72 / 25.4,
+              pageHeightPt: int.parse(mm[2]!) * 72 / 25.4,
+              showPageNumbers: false,
+              margins: const PageMargins(topPt: 0, rightPt: 0, bottomPt: 0, leftPt: 0));
       final pdf = UnicodePdfWriter(font, page)
         ..newPage()
         ..image(jpeg, page.pageWidthPt);
@@ -503,6 +551,7 @@ class _ImageDerivativeEditorScreenState
                   onAdd: _addAnnotation,
                   onMove: (i, to) => setState(() => _annotations[i] = _with(_annotations[i], at: to)),
                   onEdit: _editAnnotation,
+                  onResize: (i, v) => setState(() => _annotations[i] = _with(_annotations[i], size: v)),
                   images: _stamps,
                   child: image,
                 ),
@@ -521,7 +570,7 @@ class _ImageDerivativeEditorScreenState
                   ? null
                   : () => setState(() {
                         _tool = null;
-                        _quad = PerspectiveQuad.fullImage;
+                        _quad = detectPage(_working!) ?? PerspectiveQuad.fullImage;
                       }),
               icon: const Icon(AppIcons.transform),
               label: const Text('تصحيح المنظور'),
@@ -608,7 +657,8 @@ class _ImageDerivativeEditorScreenState
       messenger.showSnackBar(const SnackBar(content: Text('احفظ نسخة التعليقات أولاً.')));
       return;
     }
-    final lang = await showDialog<String>(
+    final preferred = DevicePrefs.ocrLanguage;
+    final lang = preferred.isNotEmpty ? preferred : await showDialog<String>(
       context: context,
       builder: (d) => SimpleDialog(title: const Text('لغة المستند'), children: [
         for (final e in const {'ara': 'العربية', 'eng': 'الإنجليزية', 'ara+eng': 'عربي وإنجليزي'}.entries)
@@ -703,7 +753,7 @@ class _ImageDerivativeEditorScreenState
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, height: 1.3)),
             ],
           ),
@@ -732,6 +782,11 @@ class _ImageDerivativeEditorScreenState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _strip([
+                _tile(AppIcons.textFields, 'مسح مستند بضغطة',
+                    () => _apply(
+                        (s) => ImageDerivativeEditor.adaptiveBlackAndWhite(
+                            ImageDerivativeEditor.deskew(s)),
+                        'scan')),
                 _tile(AppIcons.textFields, 'تصحيح الميل تلقائياً',
                     () => _apply(ImageDerivativeEditor.deskew, 'deskew')),
                 _tile(AppIcons.textFields, 'ميل 1° يميناً', () => _apply(_tilt(1), 'tilt+1')),
@@ -880,7 +935,7 @@ class _ImageDerivativeEditorScreenState
                   children: [
                     Expanded(
                       child: ColoredBox(
-                        color: const Color(0xFF10151F),
+                        color: const Color(0xFF0D1928),
                         child: Stack(
                         alignment: Alignment.center,
                         children: [
@@ -966,7 +1021,7 @@ class _CropShade extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5
-        ..color = const Color(0xFFC2A36B),
+        ..color = const Color(0xFFB58A54),
     );
   }
 

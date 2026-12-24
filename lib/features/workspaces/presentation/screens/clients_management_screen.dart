@@ -13,8 +13,11 @@ import '../../../clients/domain/client_profile_models.dart';
 import '../vault_home_screen.dart';
 
 class ClientsManagementScreen extends StatefulWidget {
-  const ClientsManagementScreen({super.key, required this.open});
+  const ClientsManagementScreen({super.key, required this.open, this.createOnOpen = false});
   final OpenVault open;
+
+  /// يفتح نموذج الإضافة فور عرض الشاشة.
+  final bool createOnOpen;
 
   @override
   State<ClientsManagementScreen> createState() =>
@@ -22,6 +25,16 @@ class ClientsManagementScreen extends StatefulWidget {
 }
 
 class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.createOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openCreateDialog();
+      });
+    }
+  }
+
   late final PermissionGuard _guard = widget.open.guard;
   late final ClientProfileRepository _repo =
       ClientProfileRepository(widget.open.db, _guard);
@@ -135,7 +148,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<ClientEntityKind>(
+                DropdownButtonFormField<ClientEntityKind>(icon: const Icon(AppIcons.expandMore), 
                   value: kind,
                   decoration: const InputDecoration(labelText: 'نوع العميل'),
                   items: [
@@ -267,7 +280,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
                 const SizedBox(height: 8),
                 Text('ملاحظات: ${p.generalNotes}'),
               ],
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               const Text(
                 'سجل التعاملات والمراسلات',
                 style: TextStyle(fontWeight: FontWeight.bold),
@@ -341,7 +354,9 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: ShellScope.createProvided(context)
+          ? null
+          : FloatingActionButton.extended(
         onPressed: _openCreateDialog,
         icon: const Icon(AppIcons.personAddAlt1),
         label: const Text('عميل جديد'),
@@ -361,7 +376,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
                     _reload();
                   },
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 for (final k in ClientEntityKind.values) ...[
                   FilterChip(
                     label: Text(k.labelAr),
@@ -371,7 +386,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
                       _reload();
                     },
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                 ],
               ],
             ),
@@ -385,7 +400,7 @@ class _ClientsManagementScreenState extends State<ClientsManagementScreen> {
                 }
                 final items = snap.data ?? const <ClientExtendedProfile>[];
                 if (items.isEmpty) {
-                  return const EmptyState(art: Art.people, area: Area.work, title: 'لا يوجد عملاء بعد.', hint: 'أضف أول عميل من زر «عميل جديد».');
+                  return const EmptyState(art: Art.people, area: Area.work, title: 'لا يوجد عملاء بعد.', hint: 'أضف أول عميل من زر «إنشاء».');
                 }
                 return ListView.builder(
                   itemCount: items.length,

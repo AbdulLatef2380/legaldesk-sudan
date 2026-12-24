@@ -1,3 +1,5 @@
+import 'package:legaldesk/core/design/app_expansion_tile.dart';
+import 'package:legaldesk/core/design/tokens.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'dart:convert';
@@ -107,6 +109,8 @@ class EditableBlock {
         isAuthorizedSignature: authorized,
         imageData: imageData,
         widthPt: widthPt,
+        xPt: source.xPt,
+        yPt: source.yPt,
       );
 
   void addRow() {
@@ -302,7 +306,7 @@ class _BlockEditorState extends State<BlockEditor> {
         if (b.imageData != null) ...[
           Image.memory(base64Decode(b.imageData!),
               height: 120, gaplessPlayback: true),
-          DropdownButton<double>(
+          DropdownButton<double>(icon: const Icon(AppIcons.expandMore), 
             value: b.widthPt,
             items: [
               for (final w in widths)
@@ -329,6 +333,64 @@ class _BlockEditorState extends State<BlockEditor> {
     WidgetsBinding.instance.addPostFrameCallback((_) => block.dispose());
   }
 
+  Iterable<TextEditingController> get _texts sync* {
+    for (final b in _draft.blocks) {
+      yield b.text;
+      for (final row in b.cells) {
+        yield* row;
+      }
+    }
+  }
+
+  Future<void> _findReplace() async {
+    final words = _texts
+        .expand((c) => c.text.split(RegExp(r'\s+')))
+        .where((w) => w.isNotEmpty)
+        .length;
+    var find = '', replace = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('بحث واستبدال (عدد الكلمات: $words)'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              decoration: const InputDecoration(labelText: 'ابحث عن'),
+              onChanged: (v) => find = v),
+          TextField(
+              decoration: const InputDecoration(labelText: 'استبدل بـ'),
+              onChanged: (v) => replace = v),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('استبدال الكل')),
+        ],
+      ),
+    );
+    if (ok != true || find.isEmpty || !mounted) return;
+    final before = <TextEditingController, String>{};
+    var count = 0;
+    for (final c in _texts) {
+      final n = find.allMatches(c.text).length;
+      if (n == 0) continue;
+      count += n;
+      before[c] = c.text;
+      c.text = c.text.replaceAll(find, replace);
+    }
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(count == 0 ? 'لا توجد نتائج.' : 'استُبدل $count موضع.'),
+      action: count == 0
+          ? null
+          : SnackBarAction(
+              label: 'تراجع',
+              onPressed: () {
+                if (!mounted) return;
+                before.forEach((c, t) => c.text = t);
+                setState(() {});
+              }),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -341,25 +403,29 @@ class _BlockEditorState extends State<BlockEditor> {
             border: OutlineInputBorder(),
           ),
         ),
+        OutlinedButton(
+          onPressed: _findReplace,
+          child: const Text('بحث واستبدال وعدد الكلمات'),
+        ),
         _pageSettings(),
         for (var i = 0; i < _draft.blocks.length; i++) _card(i),
         const SizedBox(height: 8),
         Wrap(
-          spacing: 6,
+          spacing: 8,
           children: [
             for (final kind in _insertable)
               ActionChip(
-                avatar: const Icon(AppIcons.add, size: 18),
+                avatar: const Icon(AppIcons.add, size: 20),
                 label: Text(_kindLabels[kind]!),
                 onPressed: () => setState(() => _draft.add(kind)),
               ),
             ActionChip(
-              avatar: const Icon(AppIcons.imageOutlined, size: 18),
+              avatar: const Icon(AppIcons.imageOutlined, size: 20),
               label: const Text('صورة'),
               onPressed: () => _insertImage(BlockKind.image),
             ),
             ActionChip(
-              avatar: const Icon(AppIcons.drawOutlined, size: 18),
+              avatar: const Icon(AppIcons.drawOutlined, size: 20),
               label: const Text('توقيع'),
               onPressed: () => _insertImage(BlockKind.signature),
             ),
@@ -371,7 +437,7 @@ class _BlockEditorState extends State<BlockEditor> {
 
   Widget _pageSettings() {
     final margins = <double>{36, 56, 72, _draft.marginPt}.toList()..sort();
-    return ExpansionTile(
+    return AppExpansionTile(
       title: const Text('إعداد الصفحة'),
       childrenPadding: const EdgeInsets.only(bottom: 8),
       children: [
@@ -393,7 +459,7 @@ class _BlockEditorState extends State<BlockEditor> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             const Text('الهوامش'),
-            DropdownButton<double>(
+            DropdownButton<double>(icon: const Icon(AppIcons.expandMore), 
               value: _draft.marginPt,
               items: [
                 for (final m in margins)
@@ -419,7 +485,7 @@ class _BlockEditorState extends State<BlockEditor> {
     final textless = b.kind == BlockKind.image || b.kind == BlockKind.pageBreak;
     return Card(
       key: ObjectKey(b),
-      margin: const EdgeInsets.only(top: 10),
+      margin: const EdgeInsets.only(top: 12),
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(
@@ -478,6 +544,7 @@ class _BlockEditorState extends State<BlockEditor> {
           TextAlignMode.justify => TextAlign.justify,
         },
         style: TextStyle(
+          fontFamilyFallback: AppFonts.legalFallback,
           fontSize: b.style.fontSizePt,
           color: _color(b.style.colorHex),
           fontWeight: b.style.bold || b.kind == BlockKind.heading
@@ -573,7 +640,7 @@ class _BlockEditorState extends State<BlockEditor> {
                 () => b.direction = b.direction == 'rtl' ? 'ltr' : 'rtl'),
           ),
           const SizedBox(width: 8),
-          DropdownButton<double>(
+          DropdownButton<double>(icon: const Icon(AppIcons.expandMore), 
             value: s.fontSizePt,
             items: [
               for (final v in sizes)

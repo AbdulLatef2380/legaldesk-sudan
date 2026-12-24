@@ -1,3 +1,4 @@
+import '../../../core/theme/device_prefs.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../reports/data/reports_repository.dart';
@@ -40,6 +41,14 @@ class _CustomizableDashboardScreenState
     'in_trash_items': 'عناصر السلة',
   };
 
+  @override
+  void initState() {
+    super.initState();
+    for (final key in _visible.keys.toList()) {
+      _visible[key] = !DevicePrefs.hiddenCards.contains(key);
+    }
+  }
+
   Future<void> _customize() async {
     await showDialog<void>(
       context: context,
@@ -57,6 +66,10 @@ class _CustomizableDashboardScreenState
                     onChanged: (v) {
                       setModalState(() => _visible[key] = v ?? true);
                       setState(() {});
+                      DevicePrefs.set('hidden_cards', [
+                        for (final e in _visible.entries)
+                          if (!e.value) e.key
+                      ]);
                     },
                   ),
               ],

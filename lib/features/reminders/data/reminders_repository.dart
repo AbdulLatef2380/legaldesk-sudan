@@ -1,3 +1,4 @@
+import '../../../core/theme/device_prefs.dart';
 import 'package:drift/drift.dart';
 import '../../../core/database/db.dart';
 import '../../../core/permissions/rbac.dart';
@@ -22,7 +23,7 @@ class RemindersRepository {
     required DateTime dueAtUtc,
     required ReminderType type,
     ReminderChannel channel = ReminderChannel.localAlarm,
-    List<int> offsetsMinutes = ReminderOffsets.defaultOffsets,
+    List<int>? offsetsMinutes,
     String? details,
     String priority = 'normal',
     String? linkedEntityType,
@@ -69,8 +70,8 @@ class RemindersRepository {
         ],
       );
 
-      final effectiveOffsets =
-          offsetsMinutes.isEmpty ? const [0] : offsetsMinutes;
+      final chosen = offsetsMinutes ?? DevicePrefs.deadlineOffsets;
+      final effectiveOffsets = chosen.isEmpty ? const [0] : chosen;
       for (final offset in effectiveOffsets) {
         final rid = newUuidV4();
         final fireAt = dueAtUtc

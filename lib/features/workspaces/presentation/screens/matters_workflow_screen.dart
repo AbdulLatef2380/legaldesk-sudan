@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/tokens.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/widgets/illustrations.dart';
 import 'package:legaldesk/core/widgets/empty_state.dart';
@@ -12,8 +13,11 @@ import '../../../legal_matters/data/matter_repository.dart';
 import '../vault_home_screen.dart';
 
 class MattersWorkflowScreen extends StatefulWidget {
-  const MattersWorkflowScreen({super.key, required this.open});
+  const MattersWorkflowScreen({super.key, required this.open, this.createOnOpen = false});
   final OpenVault open;
+
+  /// يفتح نموذج الإضافة فور عرض الشاشة.
+  final bool createOnOpen;
 
   @override
   State<MattersWorkflowScreen> createState() => _MattersWorkflowScreenState();
@@ -37,6 +41,11 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.createOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openCreateMatterDialog();
+      });
+    }
     _loadResponsible();
   }
 
@@ -109,7 +118,7 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
                   controller: subjectCtrl,
                   decoration: const InputDecoration(labelText: 'ملخص المشكلة (اختياري)'),
                 ),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String>(icon: const Icon(AppIcons.expandMore), 
                   value: domain,
                   decoration: const InputDecoration(labelText: 'المجال'),
                   items: const [
@@ -172,7 +181,13 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
           for (final u in users)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(d, u.id),
-              child: Text(granted.contains(u.id) ? '✓ ${u.name}' : u.name),
+              child: Row(
+                children: [
+                  Expanded(child: Text(u.name)),
+                  if (granted.contains(u.id))
+                    const Icon(AppIcons.check, size: AppIconSize.md, semanticLabel: 'مفوَّض'),
+                ],
+              ),
             ),
         ],
       ),
@@ -260,7 +275,9 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: PaneAppBar(title: const Text('الملفات القانونية والدعاوى')),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: ShellScope.createProvided(context)
+          ? null
+          : FloatingActionButton.extended(
         onPressed: _openCreateMatterDialog,
         icon: const Icon(AppIcons.createNewFolderOutlined),
         label: const Text('ملف قانوني داخلي'),
@@ -280,7 +297,7 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
                     _reload();
                   },
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 FilterChip(
                   label: const Text('قبل التقاضي (بدون دعوى)'),
                   selected: _onlyPreLitigation == true,
@@ -289,7 +306,7 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
                     _reload();
                   },
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 FilterChip(
                   label: const Text('مرتبطة بدعاوى قضائية'),
                   selected: _onlyPreLitigation == false,
@@ -334,7 +351,7 @@ class _MattersWorkflowScreenState extends State<MattersWorkflowScreen> {
                         leading: Icon(
                           s.isPreLitigation
                               ? AppIcons.folderOpenOutlined
-                              : AppIcons.balanceOutlined,
+                              : AppIcons.accountBalanceOutlined,
                         ),
                         title: Text(s.matter.title),
                         onTap: () => _assign(s.matter.id),

@@ -4,6 +4,7 @@ import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/appearance/appearance.dart';
+import '../core/design/tokens.dart';
 import '../core/storage/vault.dart';
 import '../features/settings/domain/settings_models.dart';
 import 'router.dart';
@@ -22,9 +23,11 @@ class LegalDeskApp extends StatelessWidget {
     final base = buildAppTheme(
       brightness,
       accentHex: s?.primaryColorHex ?? kGraphiteHex,
-      // الخط غير المضمَّن أو غير المتوفر على الجهاز يرجع إلى خط النظام.
-      fontFamily: font == 'System' ? null : font,
+      // خط الواجهة المضمَّن، إلا إذا اختار المستخدم خط الجهاز. القيم القديمة
+      // المحفوظة (مثل Traditional Arabic) تُقرأ على أنها الخط المضمَّن.
+      fontFamily: font == 'System' ? null : AppFonts.ui,
       compact: s?.compactMode ?? false,
+      background: appBackground.value,
     );
     return base.copyWith(
       actionIconTheme: ActionIconThemeData(
@@ -37,7 +40,7 @@ class LegalDeskApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([appAppearance, appThemeChoice]),
+        listenable: Listenable.merge([appAppearance, appThemeChoice, appBackground]),
         builder: (_, __) {
           final s = appAppearance.value;
           return MaterialApp.router(

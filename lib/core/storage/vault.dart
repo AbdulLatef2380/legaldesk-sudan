@@ -28,7 +28,12 @@ class VaultMeta {
     required this.type,
     required this.createdAt,
     this.lastOpenedAt,
+    this.color,
+    this.order,
   });
+
+  final int? color;
+  final int? order;
 
   final String id;
   final String name;
@@ -42,15 +47,19 @@ class VaultMeta {
         'type': type.code,
         'created_at': createdAt,
         'last_opened_at': lastOpenedAt,
+        'color': color,
+        'order': order,
       };
 
-  VaultMeta copyWith({String? name, VaultType? type, String? lastOpenedAt}) =>
+  VaultMeta copyWith({String? name, VaultType? type, String? lastOpenedAt, int? color, int? order}) =>
       VaultMeta(
         id: id,
         name: name ?? this.name,
         type: type ?? this.type,
         createdAt: createdAt,
         lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
+        color: color ?? this.color,
+        order: order ?? this.order,
       );
 
   static VaultMeta fromJson(String fallbackId, Map<String, dynamic> m) =>
@@ -60,6 +69,8 @@ class VaultMeta {
         type: VaultType.fromCode(m['type'] as String?),
         createdAt: (m['created_at'] as String?) ?? nowUtcIso(),
         lastOpenedAt: m['last_opened_at'] as String?,
+        color: m['color'] as int?,
+        order: m['order'] as int?,
       );
 }
 
@@ -164,6 +175,9 @@ class _AttemptState {
   DateTime? lockedUntilUtc;
 }
 
+/// قفل الخزينة اختيار المستخدم.
+enum LockMode { off, password, biometric }
+
 class VaultService {
   VaultService(
     this.root,
@@ -223,6 +237,56 @@ class VaultService {
       ? keys.delete(_bioKey(id))
       : keys.write(_bioKey(id), userId);
 
+  String _modeKey(String id) => '__lock_$id';
+  String _secretKey(String id) => '__secret_$id';
+
+  String newSecret() => base64Encode(SecretKeyData.random(length: 32).bytes);
+
+  /// الخزائن القديمة بلا قيمة محفوظة تبقى مقفلة بكلمة مرور.
+  Future<LockMode> lockMode(String id) async =>
+      LockMode.values.asNameMap()[await keys.read(_modeKey(id))] ??
+      LockMode.password;
+
+  /// null عندما يكون القفل بكلمة مرور.
+  Future<String?> storedSecret(String id) => keys.read(_secretKey(id));
+
+  Future<void> rememberSecret(String id, String secret, LockMode mode) async {
+    await keys.write(_secretKey(id), secret);
+    await keys.write(_modeKey(id), mode.name);
+  }
+
+  /// يغيّر القفل بإعادة تغليف مفتاح الخزينة؛ البيانات نفسها لا يعاد تشفيرها.
+  /// [current] كلمة المرور الحالية، وتُترك null إن لم تكن مطلوبة.
+  Future<void> setLock(String id, LockMode mode,
+      {String? current, String? next}) async {
+    final old = current ?? await storedSecret(id);
+    if (old == null) throw const AuthenticationFailedError();
+    final secret = mode == LockMode.off ? newSecret() : next ?? old;
+    if (mode != LockMode.off && secret.length < 6) {
+      throw const ValidationError('كلمة المرور يجب ألا تقل عن 6 أحرف.');
+    }
+    (await unlock(id, old)).lock(); // يتحقق مع احتساب المحاولات.
+    final m = jsonDecode((await keys.read(id))!) as Map<String, dynamic>;
+    final dek = await _aead.decrypt(
+      SecretBox.fromConcatenation(base64Decode(m['k'] as String),
+          nonceLength: 12, macLength: 16),
+      secretKey: await _kek(old, base64Decode(m['s'] as String)),
+      aad: utf8.encode(id),
+    );
+    final salt = SecretKeyData.random(length: 16).bytes;
+    final box = await _aead.encrypt(dek,
+        secretKey: await _kek(secret, salt), aad: utf8.encode(id));
+    final wrapped = jsonEncode(
+        {'v': 1, 's': base64Encode(salt), 'k': base64Encode(box.concatenation())});
+    // الترتيب يضمن بقاء طريقة للفتح لو انقطعت العملية.
+    if (mode != LockMode.password) await rememberSecret(id, secret, mode);
+    await keys.write(id, wrapped);
+    if (mode == LockMode.password) {
+      await keys.write(_modeKey(id), mode.name);
+      await keys.delete(_secretKey(id));
+    }
+  }
+
   Future<SecretKey> _kek(String pass, List<int> salt) =>
       Argon2id(memory: 19456, iterations: 2, parallelism: 1, hashLength: 32)
           .deriveKeyFromPassword(password: pass, nonce: salt);
@@ -258,7 +322,10 @@ class VaultService {
         ));
       }
     }
-    out.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    out.sort((a, b) {
+      final byOrder = (a.order ?? 1 << 30).compareTo(b.order ?? 1 << 30);
+      return byOrder != 0 ? byOrder : a.createdAt.compareTo(b.createdAt);
+    });
     return out;
   }
 
@@ -281,6 +348,17 @@ class VaultService {
     }
     // نبقي ملف name متزامناً لأي أداة تفحص البنية السابقة.
     await File('${dir.path}/name').writeAsString(meta.name, flush: true);
+  }
+
+  Future<void> updateMeta(String id, VaultMeta Function(VaultMeta) change) async {
+    final meta = await getMeta(id);
+    if (meta != null) await _writeMeta(Directory('${root.path}/$id'), change(meta));
+  }
+
+  Future<void> reorder(List<String> ids) async {
+    for (var i = 0; i < ids.length; i++) {
+      await updateMeta(ids[i], (m) => m.copyWith(order: i));
+    }
   }
 
   Future<String> create(
@@ -394,6 +472,9 @@ class VaultService {
     await keys.delete(_attemptKey(id));
     await keys.delete(_limitKey(id));
     await keys.delete(_bioKey(id));
+    await keys.delete('__autobackup_$id');
+    await keys.delete(_modeKey(id));
+    await keys.delete(_secretKey(id));
     await keys.delete(id);
     final dir = Directory('${root.path}/$id');
     if (await dir.exists()) {

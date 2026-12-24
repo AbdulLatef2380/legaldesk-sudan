@@ -58,7 +58,7 @@ class _CasePartiesScreenState extends State<CasePartiesScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<CasePartyRole>(
+                DropdownButtonFormField<CasePartyRole>(icon: const Icon(AppIcons.expandMore), 
                   value: selectedRole,
                   decoration: const InputDecoration(
                     labelText: 'الصفة القانونية (حسب نوع الدعوى)',
@@ -78,7 +78,7 @@ class _CasePartiesScreenState extends State<CasePartiesScreen> {
                   controller: nameCtrl,
                   decoration: const InputDecoration(labelText: 'اسم الطرف'),
                 ),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String>(icon: const Icon(AppIcons.expandMore), 
                   value: kind,
                   decoration: const InputDecoration(labelText: 'نوع الكيان'),
                   items: const [
@@ -149,7 +149,7 @@ class _CasePartiesScreenState extends State<CasePartiesScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: DropdownButtonFormField<String>(
+                child: DropdownButtonFormField<String>(icon: const Icon(AppIcons.expandMore), 
                   value: _selectedCaseId,
                   decoration: const InputDecoration(
                     labelText: 'اختر الدعوى (تتغير المسميات تلقائياً حسب نوعها)',

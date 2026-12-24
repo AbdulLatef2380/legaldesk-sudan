@@ -158,6 +158,8 @@ class DocumentBlock {
     this.isAuthorizedSignature = false,
     this.imageData,
     this.widthPt = 160,
+    this.xPt,
+    this.yPt,
   });
 
   final BlockKind kind;
@@ -180,6 +182,11 @@ class DocumentBlock {
   final String? imageData;
   final double widthPt;
 
+  /// موضع حر للصورة من الركن العلوي الأيسر للورقة؛ null يعني ضمن تدفق النص.
+  final double? xPt;
+  final double? yPt;
+  bool get isPositioned => imageData != null && xPt != null && yPt != null;
+
   Map<String, Object?> toJson() => {
         'kind': kind.name,
         'text': text,
@@ -194,6 +201,8 @@ class DocumentBlock {
         if (isAuthorizedSignature) 'isAuthorizedSignature': true,
         if (imageData != null) 'imageData': imageData,
         if (imageData != null) 'widthPt': widthPt,
+        if (isPositioned) 'xPt': xPt,
+        if (isPositioned) 'yPt': yPt,
       };
 
   static DocumentBlock fromJson(Map<String, dynamic> m) => DocumentBlock(
@@ -217,6 +226,8 @@ class DocumentBlock {
         isAuthorizedSignature: (m['isAuthorizedSignature'] as bool?) ?? false,
         imageData: m['imageData'] as String?,
         widthPt: ((m['widthPt'] as num?) ?? 160).toDouble(),
+        xPt: (m['xPt'] as num?)?.toDouble(),
+        yPt: (m['yPt'] as num?)?.toDouble(),
       );
 }
 
@@ -301,6 +312,8 @@ class DocumentAst {
             isAuthorizedSignature: b.isAuthorizedSignature,
             imageData: b.imageData,
             widthPt: b.widthPt,
+            xPt: b.xPt,
+            yPt: b.yPt,
           ),
       ],
     );

@@ -1,3 +1,5 @@
+import 'package:legaldesk/core/design/typography.dart';
+import 'package:legaldesk/core/design/app_expansion_tile.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../core/storage/saf_service.dart';
@@ -173,11 +175,11 @@ class _LibraryToolsScreenState extends State<LibraryToolsScreen> {
             body: TabBarView(children: [
               _list<LegalArticleRecord>(
                 _articles,
-                (a) => ExpansionTile(
+                (a) => AppExpansionTile(
                   title: Text('${a.lawTitle} — مادة ${a.articleNo}'),
                   subtitle: Text(_provenance[a.articleId] ?? a.sourceTitle),
                   children: [
-                    Padding(padding: const EdgeInsets.all(12), child: SelectableText(a.body)),
+                    Padding(padding: const EdgeInsets.all(12), child: SelectableText(a.body, style: AppType.legal(context))),
                     TextButton(onPressed: () => _review(a), child: const Text('حالة المراجعة')),
                   ],
                 ),

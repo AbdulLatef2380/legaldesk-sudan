@@ -1,3 +1,5 @@
+import 'paper_studio_screen.dart';
+import 'package:legaldesk/core/design/app_button.dart';
 import '../../documents/data/document_repository.dart';
 import '../../documents/domain/document_record.dart';
 import '../../image_editor/presentation/image_derivative_editor_screen.dart';
@@ -491,6 +493,11 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
               ],
             ),
             actions: [
+              TextButton.icon(
+                onPressed: _openStudio,
+                icon: const Icon(AppIcons.editDocument),
+                label: const Text('استوديو الورقة'),
+              ),
               if (widget.onSaveToVault != null)
                 IconButton(
                   tooltip: 'حفظ في الخزينة',
@@ -512,7 +519,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
                   PopupMenuItem(value: DocumentExportFormat.jpg, child: Text('JPG — صفحة كصورة')),
                 ],
               ),
-              PopupMenuButton<VoidCallback>(
+              PopupMenuButton<VoidCallback>(icon: const Icon(AppIcons.moreVert), 
                 tooltip: 'المزيد',
                 onSelected: (run) => run(),
                 itemBuilder: (_) => [
@@ -535,6 +542,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
                       child: const Text('استعادة'),
                     ),
                     TextButton(
+                      style: AppButtonStyles.dangerText(context),
                       onPressed: _discardRecovery,
                       child: const Text('حذفها'),
                     ),
@@ -564,6 +572,25 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
         ),
       ),
     );
+  }
+
+  /// يفتح استوديو الورقة فوق كل عناصر التنقل.
+  void _openStudio() {
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+      builder: (_) => PaperStudioScreen(
+        initialAst: _buildCurrentAst(),
+        pickImage: _pickImage,
+        onChanged: (ast) {
+          if (mounted) _replaceDraft(ast);
+        },
+        onSave: widget.onSaveToVault == null ? null : _saveToVault,
+        onExport: (f) => switch (f) {
+          'print' => _print(),
+          'docx' => _export(DocumentExportFormat.docx),
+          _ => _export(DocumentExportFormat.pdf),
+        },
+      ),
+    ));
   }
 
   Widget _buildEditorTab() => BlockEditor(
@@ -614,7 +641,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
             flex: 2,
             child: Card(
               child: Padding(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -636,7 +663,7 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
                             dense: true,
                             leading: CircleAvatar(
                               radius: 12,
-                              child: Text('${p.index}', style: const TextStyle(fontSize: 11)),
+                              child: Text('${p.index}', style: const TextStyle(fontSize: 12)),
                             ),
                             title: Text(p.text),
                             subtitle: Text(p.detectedLanguage.labelAr),
@@ -686,6 +713,11 @@ class _UnifiedOcrEditorScreenState extends State<UnifiedOcrEditorScreen>
                       },
                       icon: const Icon(AppIcons.copy),
                       label: const Text('نسخ النص'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _ocrCorrectionCtrl.text =
+                          OcrTextProcessor.cleanArabic(_ocrCorrectionCtrl.text),
+                      child: const Text('تنظيف النص'),
                     ),
                     OutlinedButton(
                       onPressed: () => _ocrCorrectionCtrl.text =

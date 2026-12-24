@@ -4,7 +4,7 @@ import '../../../dashboard/domain/home_dashboard_models.dart';
 
 /// معرفات عناصر القائمة الرئيسية الـ 13 لهيكل التنقل الرئيسي.
 enum NavDestinationId {
-  dashboard('dashboard', 'لوحة التحكم', 'Dashboard'),
+  dashboard('dashboard', 'مساحة العمل', 'Workspace'),
   clients('clients', 'العملاء', 'Clients'),
   matters('matters', 'الملفات القانونية', 'Legal Files'),
   cases('cases', 'القضايا', 'Cases'),

@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/app_expansion_tile.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
@@ -77,7 +78,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
               const SizedBox(height: 12),
               _pinField(pinCtrl),
               const SizedBox(height: 12),
-              DropdownButtonFormField<AppRole>(
+              DropdownButtonFormField<AppRole>(icon: const Icon(AppIcons.expandMore), 
                 value: selectedRole,
                 decoration: InputDecoration(labelText: _t('الدور', 'Role')),
                 items: [
@@ -155,7 +156,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
           actions: [
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(AppIcons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 20),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
           ],
@@ -182,7 +183,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
                     itemBuilder: (_, i) {
                       final u = _users[i];
                       return Card(
-                        child: ExpansionTile(
+                        child: AppExpansionTile(
                           leading: Icon(
                             u.isActive ? AppIcons.personOutline : AppIcons.personOffOutlined,
                           ),
@@ -199,7 +200,7 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: DropdownButtonFormField<AppRole>(
+                                        child: DropdownButtonFormField<AppRole>(icon: const Icon(AppIcons.expandMore), 
                                           value: u.role,
                                           decoration: InputDecoration(labelText: _t('تغيير الدور', 'Change Role')),
                                           items: [
@@ -229,22 +230,22 @@ class _UsersPermissionsScreenState extends State<UsersPermissionsScreen> {
                                   if (_canManage)
                                     TextButton.icon(
                                       onPressed: () => _resetPinDialog(u),
-                                      icon: const Icon(AppIcons.password, size: 18),
+                                      icon: const Icon(AppIcons.password, size: 20),
                                       label: Text(_t('تعيين الرمز', 'Set PIN')),
                                     ),
                                   const SizedBox(height: 12),
                                   Text(
                                     _t('الصلاحيات المفوضة الإضافية:', 'Delegated Permissions:'),
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                                   ),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 8),
                                   Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
+                                    spacing: 8,
+                                    runSpacing: 8,
                                     children: [
                                       for (final perm in AppPermission.values)
                                         FilterChip(
-                                          label: Text(perm.code, style: const TextStyle(fontSize: 11)),
+                                          label: Text(perm.code, style: const TextStyle(fontSize: 12)),
                                           selected: u.delegatedPermissions.contains(perm),
                                           onSelected: !_canManage
                                               ? null

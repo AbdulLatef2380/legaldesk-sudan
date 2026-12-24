@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/gestures.dart';
 import '../platform/device_service.dart';
+import 'reauth_gate.dart';
 
 /// القيم المطبقة من إعدادات الأمان.
 typedef SecurityPolicy = ({int autoLockMinutes, bool screenshotProtection});
@@ -39,7 +40,8 @@ class SessionGuard {
       final idle = DateTime.now().difference(_lastActivity);
       if (isBusy()) {
         _lastActivity = DateTime.now();
-      } else if (idle.inMinutes >= policy.autoLockMinutes) {
+      } else if (ReauthGate.lockEnabled &&
+          idle.inMinutes >= policy.autoLockMinutes) {
         onLock();
         return;
       }

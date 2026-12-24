@@ -293,4 +293,10 @@ class AppIcons {
       IconData(0xe05d, fontFamily: 'AppPhosphor');
   static const IconData warningAmberOutlined =
       IconData(0xe073, fontFamily: 'AppPhosphor');
+  static const IconData expandMore =
+      IconData(0xe077, fontFamily: 'AppPhosphor');
+  static const IconData moreVert =
+      IconData(0xe078, fontFamily: 'AppPhosphor');
+  static const IconData check =
+      IconData(0xe079, fontFamily: 'AppPhosphor');
 }

@@ -1,3 +1,10 @@
+import '../navigation/domain/main_sections.dart';
+import '../../templates/presentation/ready_templates_tab.dart';
+import '../../../core/security/reauth_gate.dart';
+import '../../../core/backup/auto_backup.dart';
+import '../../../app/router.dart';
+import '../../../core/appearance/appearance.dart';
+import '../../settings/domain/settings_models.dart';
 import '../../vault_tools/more_tools_screen.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import '../../document_editor/domain/draft_store.dart';
@@ -137,7 +144,8 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if ((state == AppLifecycleState.paused ||
+    if (ReauthGate.lockEnabled &&
+        (state == AppLifecycleState.paused ||
             state == AppLifecycleState.detached) &&
         !MethodChannelSafService.busy &&
         !_busy &&
@@ -147,7 +155,13 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
   }
 
   Future<void> _backup() async {
-    final p = await askDialog(
+    // كلمة مرور النسخ المحفوظة تغني عن طلبها كل مرة.
+    final saved = await ProviderScope.containerOf(context, listen: false)
+        .read(serviceProvider)
+        .keys
+        .read(AutoBackup.passwordKey(widget.open.session.id));
+    if (!mounted) return;
+    final p = saved ?? await askDialog(
       context,
       'كلمة مرور النسخة (8 أحرف على الأقل)',
       hide: true,
@@ -200,10 +214,10 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
           judgmentsRepository: _judgmentsRepo,
           canIssueJudgments: _guard.can(AppPermission.judgmentIssue),
           courtActions: (context, bundle) => [
-            IconButton(
-              tooltip: 'محاضر الجلسات',
-              icon: const Icon(AppIcons.historyEduOutlined),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            (
+              label: 'محاضر الجلسات',
+              icon: AppIcons.historyEduOutlined,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => HearingMinutesScreen(
                   repository: _minutesRepo,
                   guard: _guard,
@@ -213,10 +227,10 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
                 ),
               )),
             ),
-            IconButton(
-              tooltip: 'الإعلانات والأرشفة',
-              icon: const Icon(AppIcons.markEmailReadOutlined),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            (
+              label: 'الإعلانات والأرشفة',
+              icon: AppIcons.markEmailReadOutlined,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => NoticesArchiveScreen(
                   repository: _courtOpsRepo,
                   caseId: caseId,
@@ -266,7 +280,7 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
                     labelText: t('رقم القيد المحلي التجريبي', 'Local registry ref.'),
                   ),
                 ),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String>(icon: const Icon(AppIcons.expandMore), 
                   value: domain,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: t('النوع / الاختصاص', 'Domain')),
@@ -335,11 +349,36 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
     }
   }
 
+  void _openTemplate(String title, DocumentAst ast) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UnifiedOcrEditorScreen(
+          guard: widget.open.guard,
+          onSaveToVault: saveDraftToVault(widget.open),
+          open: widget.open,
+          draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
+          initialDocumentTitle: title,
+          initialAst: ast,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_busy,
       child: MainNavigationShell(
+        extraPanes: [
+          ShellPane(
+            id: 'templates',
+            section: MainSection.library,
+            labelAr: 'القوالب',
+            labelEn: 'Templates',
+            requires: NavDestinationId.legalLibrary,
+            builder: (_, __) => ReadyTemplatesTab(onOpen: _openTemplate),
+          ),
+        ],
         appBarActions: [
           if (_guard.can(AppPermission.caseManage) ||
               _guard.can(AppPermission.documentImport))
@@ -355,7 +394,9 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
         vaultName: '${widget.open.meta.name} (تجريبي)',
         vaultType: widget.open.meta.type,
         guard: _guard,
-        initialDestination: widget.initialDestination,
+        initialDestination: widget.initialDestination ??
+            parseNavDestination(appAppearance.value?.defaultHomeSection),
+        initialArabic: appAppearance.value?.language != AppLanguage.english,
         onLockVault: () => Navigator.of(context).popUntil((r) => r.isFirst),
         destinationBuilder: (context, destination, isArabic, navigateTo) {
           switch (destination) {
@@ -472,7 +513,10 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
               return SettingsScreen(
                 repository: _settingsRepo,
                 guard: _guard,
-                extraTiles: vaultToolTiles(context, widget.open),
+                securityTiles: securityToolTiles(context, widget.open),
+                dataTiles: dataToolTiles(context, widget.open),
+                aboutTiles: aboutToolTiles(context),
+                backupTiles: autoBackupTiles(context, widget.open),
                 onCreateBackup: _backup,
                 onOpenUsersPermissions: () {
                   Navigator.of(context).push(
@@ -520,20 +564,6 @@ class _CourtRegistryScreenState extends State<CourtRegistryScreen>
                 initialArabic: isArabic,
                 canSeedCatalog: _guard.role == AppRole.vaultOwner ||
                     _guard.role == AppRole.judge,
-                onOpenTemplate: (title, ast) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => UnifiedOcrEditorScreen(
-                        guard: widget.open.guard,
-                        onSaveToVault: saveDraftToVault(widget.open),
-                        open: widget.open,
- draftStore: VaultDraftStore(widget.open.session, widget.open.userId),
-                        initialDocumentTitle: title,
-                        initialAst: ast,
-                      ),
-                    ),
-                  );
-                },
               );
           }
         },

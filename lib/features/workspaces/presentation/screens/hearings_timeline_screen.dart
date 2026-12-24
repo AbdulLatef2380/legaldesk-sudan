@@ -1,3 +1,4 @@
+import '../../../../core/theme/device_prefs.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/widgets/illustrations.dart';
 import 'package:legaldesk/core/widgets/empty_state.dart';
@@ -14,14 +15,27 @@ import '../../../hearings/data/reminder_repository.dart';
 import '../vault_home_screen.dart';
 
 class HearingsTimelineScreen extends StatefulWidget {
-  const HearingsTimelineScreen({super.key, required this.open});
+  const HearingsTimelineScreen({super.key, required this.open, this.createOnOpen = false});
   final OpenVault open;
+
+  /// يفتح نموذج الإضافة فور عرض الشاشة.
+  final bool createOnOpen;
 
   @override
   State<HearingsTimelineScreen> createState() => _HearingsTimelineScreenState();
 }
 
 class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.createOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickCaseAndSchedule();
+      });
+    }
+  }
+
   late final PermissionGuard _guard = widget.open.guard;
   late final HearingsTimelineRepository _repo =
       HearingsTimelineRepository(widget.open.db, _guard);
@@ -46,6 +60,33 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
   void _showMsg(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// «جلسة» من قائمة «إنشاء»: اختيار القضية ثم نموذج الجلسة.
+  Future<void> _pickCaseAndSchedule() async {
+    final cases = await _casesFuture;
+    if (!mounted) return;
+    if (cases.isEmpty) {
+      _showMsg('أنشئ قضية أولاً لجدولة الجلسات.');
+      return;
+    }
+    var caseId = cases.length == 1 ? cases.first['case_id']! as String : null;
+    caseId ??= await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('اختر القضية'),
+        children: [
+          for (final c in cases)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, c['case_id']! as String),
+              child: Text((c['subject'] as String?) ?? ''),
+            ),
+        ],
+      ),
+    );
+    if (caseId == null || !mounted) return;
+    _selectCase(caseId);
+    await _openScheduleDialog();
   }
 
   Future<void> _openScheduleDialog() async {
@@ -153,7 +194,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String>(icon: const Icon(AppIcons.expandMore), 
                   value: status,
                   decoration: const InputDecoration(labelText: 'حالة الحضور'),
                   items: const [
@@ -213,9 +254,9 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
       var note = 'تم تحديث نتيجة الجلسة والسجل الزمني.';
       if (nextId != null) {
         final ok = await _scheduleReminder(
-            nextId, nextDateCtrl.text.trim(), '', const Duration(hours: 24));
+            nextId, nextDateCtrl.text.trim(), '', Duration(minutes: DevicePrefs.hearingLeadMinutes));
         note = ok
-            ? 'أُنشئت الجلسة القادمة مع تذكير قبلها بيوم.'
+            ? 'أُنشئت الجلسة القادمة مع تذكير قبل موعدها.'
             : 'أُنشئت الجلسة القادمة دون تذكير؛ أضفه يدوياً.';
       }
       _selectCase(h.caseId);
@@ -247,9 +288,9 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
       var note = 'تغير موعد الجلسة وحُفظ الموعد السابق في السجل.';
       if (cancelled > 0) {
         final ok = await _scheduleReminder(
-            h.hearingId, date, time, const Duration(hours: 24));
+            h.hearingId, date, time, Duration(minutes: DevicePrefs.hearingLeadMinutes));
         note = ok
-            ? 'تغير الموعد ونُقل التذكير إلى ما قبل الموعد الجديد بيوم.'
+            ? 'تغير الموعد ونُقل التذكير إلى ما قبل الموعد الجديد.'
             : 'تغير الموعد وأُلغي التذكير القديم، وتعذر إنشاء بديل. أضفه يدوياً.';
       }
       _selectCase(h.caseId);
@@ -336,7 +377,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
             ],
           ),
         ),
-        floatingActionButton: _selectedCaseId == null
+        floatingActionButton: _selectedCaseId == null || ShellScope.createProvided(context)
             ? null
             : FloatingActionButton.extended(
                 onPressed: _openScheduleDialog,
@@ -356,7 +397,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: DropdownButtonFormField<String>(
+                  child: DropdownButtonFormField<String>(icon: const Icon(AppIcons.expandMore), 
                     value: _selectedCaseId,
                     decoration: const InputDecoration(labelText: 'اختر القضية'),
                     items: [
@@ -404,7 +445,7 @@ class _HearingsTimelineScreenState extends State<HearingsTimelineScreen> {
                                           '${h.nextHearingDate != null && h.nextHearingDate!.isNotEmpty ? ' | القادم: ${h.nextHearingDate}' : ''}',
                                         ),
                                         onTap: () => _openOutcomeDialog(h),
-                                        trailing: PopupMenuButton<String>(
+                                        trailing: PopupMenuButton<String>(icon: const Icon(AppIcons.moreVert), 
                                           onSelected: (v) {
                                             if (v == 'move') _openRescheduleDialog(h);
                                             if (v == 'remind') _addHearingReminder(h);

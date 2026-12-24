@@ -102,17 +102,22 @@ class ImageDerivativeEditor {
         final u = dw == 1 ? 0.0 : x / (dw - 1);
         final w = g * u + h * v + 1;
         final sx = ((a * u + b * v + p0.x) / w * (src.width - 1))
-            .round()
-            .clamp(0, src.width - 1);
+            .clamp(0.0, src.width - 1.0);
         final sy = ((d * u + e * v + p0.y) / w * (src.height - 1))
-            .round()
-            .clamp(0, src.height - 1);
-        final si = (sy * src.width + sx) * 4;
+            .clamp(0.0, src.height - 1.0);
+        // استيفاء ثنائي الخطية: يمزج البكسلات الأربعة المجاورة فتبقى حواف الحروف ناعمة.
+        final x0 = sx.floor(), y0 = sy.floor();
+        final x1 = math.min(x0 + 1, src.width - 1);
+        final y1 = math.min(y0 + 1, src.height - 1);
+        final fx = sx - x0, fy = sy - y0;
+        final i00 = (y0 * src.width + x0) * 4, i10 = (y0 * src.width + x1) * 4;
+        final i01 = (y1 * src.width + x0) * 4, i11 = (y1 * src.width + x1) * 4;
         final di = (y * dw + x) * 4;
-        out[di] = src.pixels[si];
-        out[di + 1] = src.pixels[si + 1];
-        out[di + 2] = src.pixels[si + 2];
-        out[di + 3] = src.pixels[si + 3];
+        for (var c = 0; c < 4; c++) {
+          final top = src.pixels[i00 + c] * (1 - fx) + src.pixels[i10 + c] * fx;
+          final bottom = src.pixels[i01 + c] * (1 - fx) + src.pixels[i11 + c] * fx;
+          out[di + c] = (top * (1 - fy) + bottom * fy).round();
+        }
       }
     }
     return RawRgbaImage(width: dw, height: dh, pixels: out);
@@ -234,6 +239,52 @@ class ImageDerivativeEditor {
     return RawRgbaImage(width: src.width, height: src.height, pixels: out);
   }
 
+  /// إزالة الظلال: يقدّر لون خلفية الورقة في كل منطقة ثم يقسم عليه،
+  /// فتبيضّ المناطق المظللة ويبقى الحبر داكناً.
+  static RawRgbaImage removeShadows(RawRgbaImage src) {
+    final w = src.width, h = src.height;
+    final tile = math.max(8, math.max(w, h) ~/ 32);
+    final cols = (w / tile).ceil(), rows = (h / tile).ceil();
+    final bg = List<double>.filled(cols * rows, 255);
+    for (var ty = 0; ty < rows; ty++) {
+      for (var tx = 0; tx < cols; tx++) {
+        final hist = List<int>.filled(256, 0);
+        var n = 0;
+        for (var y = ty * tile; y < math.min((ty + 1) * tile, h); y++) {
+          for (var x = tx * tile; x < math.min((tx + 1) * tile, w); x++) {
+            final i = (y * w + x) * 4;
+            hist[(src.pixels[i] * 3 + src.pixels[i + 1] * 6 + src.pixels[i + 2]) ~/ 10]++;
+            n++;
+          }
+        }
+        // المئين 90 يمثل الورق لا الحبر؛ الحد الأدنى 64 يمنع تضخيم المساحات السوداء.
+        var seen = 0, level = 255;
+        while (level > 0 && (seen += hist[level]) < n * 0.1) {
+          level--;
+        }
+        bg[ty * cols + tx] = math.max(64, level).toDouble();
+      }
+    }
+    final out = Uint8List.fromList(src.pixels);
+    for (var y = 0; y < h; y++) {
+      final gy = (y / tile - 0.5).clamp(0.0, rows - 1.0);
+      final y0 = gy.floor(), y1 = math.min(y0 + 1, rows - 1);
+      for (var x = 0; x < w; x++) {
+        final gx = (x / tile - 0.5).clamp(0.0, cols - 1.0);
+        final x0 = gx.floor(), x1 = math.min(x0 + 1, cols - 1);
+        final fx = gx - x0, fy = gy - y0;
+        final top = bg[y0 * cols + x0] * (1 - fx) + bg[y0 * cols + x1] * fx;
+        final bottom = bg[y1 * cols + x0] * (1 - fx) + bg[y1 * cols + x1] * fx;
+        final gain = 255 / (top * (1 - fy) + bottom * fy);
+        final i = (y * w + x) * 4;
+        for (var c = 0; c < 3; c++) {
+          out[i + c] = (src.pixels[i + c] * gain).round().clamp(0, 255);
+        }
+      }
+    }
+    return RawRgbaImage(width: w, height: h, pixels: out);
+  }
+
   /// تطبيق أحد الفلاتر السريعة (مطابق لواجهة الماسح: بدون / تلقائي / ألوان / رمادي / ظلال / أبيض وأسود).
   static RawRgbaImage applyFilterPreset(
     RawRgbaImage src,
@@ -253,7 +304,7 @@ class ImageDerivativeEditor {
       case ImageFilterPreset.greyscale:
         return toGrayscale(src);
       case ImageFilterPreset.shadows:
-        return adjustBrightness(adjustContrast(src, 1.18), 24);
+        return removeShadows(src);
       case ImageFilterPreset.blackAndWhite:
         return adaptiveBlackAndWhite(src);
     }

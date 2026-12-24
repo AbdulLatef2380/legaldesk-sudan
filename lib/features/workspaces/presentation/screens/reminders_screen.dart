@@ -1,3 +1,4 @@
+import '../../../../core/theme/device_prefs.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/widgets/illustrations.dart';
 import 'package:legaldesk/core/widgets/empty_state.dart';
@@ -100,9 +101,10 @@ class _RemindersScreenState extends State<RemindersScreen> {
   }
 
   Future<void> _snooze(String reminderId) => _run(() async {
-        await _advanced.snoozeReminder(reminderId, minutes: 15);
+        final minutes = DevicePrefs.snoozeMinutes;
+        await _advanced.snoozeReminder(reminderId, minutes: minutes);
         await _remindersRepo.rescheduleAll();
-        return 'أُجل التذكير 15 دقيقة.';
+        return 'أُجل التذكير $minutes دقيقة.';
       });
 
   /// التكرار يُنشأ كتذكيرات منفصلة بعدد محدود، فيعمل دون فتح التطبيق.

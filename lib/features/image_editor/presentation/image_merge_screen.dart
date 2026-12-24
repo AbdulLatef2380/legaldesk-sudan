@@ -1,4 +1,6 @@
+import 'package:legaldesk/core/design/app_button.dart';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -11,10 +13,108 @@ import '../../documents/domain/document_record.dart';
 import '../../workspaces/presentation/vault_home_screen.dart';
 import '../data/image_derivative_editor.dart';
 import '../data/image_derivative_repository.dart';
+import '../data/page_detector.dart';
 import '../domain/image_annotation_models.dart';
 
 Future<Uint8List> _buildPdf(List<RawRgbaImage> pages) =>
     Isolate.run(() => ImageDerivativeEditor.mergeImagesToPdfBytes(pages));
+
+const _pdfMaxSide = 2339; // A4 بدقة 200dpi تقريباً
+
+Future<RawRgbaImage> _decode(Uint8List bytes) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  final desc = await ui.ImageDescriptor.encoded(buffer);
+  final wide = desc.width >= desc.height;
+  final big = (wide ? desc.width : desc.height) > _pdfMaxSide;
+  final codec = await desc.instantiateCodec(
+    targetWidth: big && wide ? _pdfMaxSide : null,
+    targetHeight: big && !wide ? _pdfMaxSide : null,
+  );
+  final image = (await codec.getNextFrame()).image;
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  final raw = RawRgbaImage(
+      width: image.width,
+      height: image.height,
+      pixels: data!.buffer.asUint8List());
+  image.dispose();
+  codec.dispose();
+  desc.dispose();
+  buffer.dispose();
+  return raw;
+}
+
+/// يقص الورقة ويصحح منظورها إن اكتُشفت حدودها، وإلا يعيد الصورة كما هي.
+RawRgbaImage _straighten(RawRgbaImage src) {
+  final q = detectPage(src);
+  if (q == null) return src;
+  double dist(NormalizedPoint a, NormalizedPoint b) {
+    final dx = (a.x - b.x) * src.width, dy = (a.y - b.y) * src.height;
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  final w = math.max(dist(q.topLeft, q.topRight), dist(q.bottomLeft, q.bottomRight)).round();
+  final h = math.max(dist(q.topLeft, q.bottomLeft), dist(q.topRight, q.bottomRight)).round();
+  if (w < 2 || h < 2) return src;
+  return ImageDerivativeEditor.perspectiveWarp(src, q, outWidth: w, outHeight: h);
+}
+
+// دالة مستقلة حتى لا يُرسل الـ isolate شيئاً من سياق الواجهة.
+Future<RawRgbaImage> _straightenInBackground(RawRgbaImage src) =>
+    Isolate.run(() => _straighten(src));
+
+/// تصوير صفحات متتالية: يُحفظ أصل كل صورة، ثم يُنشأ PDF من النسخ المعدّلة.
+/// [capture] يعيد صورة JPEG، أو null إذا أُغلقت الكاميرا.
+Future<String?> scanPagesToPdf(BuildContext context, OpenVault open,
+    DocumentRepository repo, Future<Uint8List?> Function() capture) async {
+  const maxPages = 20;
+  final name = (await askDialog(context, 'اسم المستند'))?.trim();
+  if (name == null || name.isEmpty) return null;
+  final pages = <RawRgbaImage>[];
+  final originals = <DocumentRecord>[];
+  while (pages.length < maxPages) {
+    final jpeg = await capture();
+    if (jpeg == null) break;
+    originals.add(await repo.importOriginal(
+      originalName: '$name - صفحة ${pages.length + 1}.jpg',
+      bytes: jpeg,
+      mimeType: 'image/jpeg',
+      source: 'camera',
+    ));
+    final raw = await _decode(jpeg);
+    pages.add(await _straightenInBackground(raw));
+    if (!context.mounted || pages.length == maxPages) break;
+    final more = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => AlertDialog(
+        title: Text('صُوِّرت ${pages.length} صفحة'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إنهاء وإنشاء PDF')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('صفحة أخرى')),
+        ],
+      ),
+    );
+    if (more != true) break;
+  }
+  if (pages.isEmpty) return null;
+  final merged = await repo.importOriginal(
+    originalName: '$name.pdf',
+    bytes: await _buildPdf(pages),
+    mimeType: 'application/pdf',
+    source: 'derived:merged_images;${originals.map((d) => '${d.documentId}@${d.sha256}').join(',')}',
+  );
+  for (final d in originals) {
+    await open.db.logAudit(
+      action: 'image.merge_pdf',
+      entityType: 'document',
+      entityId: d.documentId,
+      actorId: open.userId,
+      afterHash: merged.sha256,
+      reason: 'merged_into:${merged.documentId}',
+    );
+  }
+  return 'أُنشئ PDF من ${pages.length} صفحة، وحُفظت الصور الأصلية.';
+}
 
 /// ترتيب صفحات مصوّرة ودمجها في مستند PDF جديد. الأصول تُقرأ فقط.
 class ImageMergeScreen extends StatefulWidget {
@@ -29,7 +129,6 @@ class ImageMergeScreen extends StatefulWidget {
 
 class _ImageMergeScreenState extends State<ImageMergeScreen> {
   static const _maxPages = 20; // حدّ للذاكرة
-  static const _maxSide = 2339; // A4 بدقة 200dpi تقريباً
 
   late final DocumentRepository _repo = DocumentRepository(
       widget.open.db, widget.open.session, widget.open.guard,
@@ -41,28 +140,6 @@ class _ImageMergeScreenState extends State<ImageMergeScreen> {
       actorId: widget.open.userId);
   bool _busy = false;
   bool _useLatest = true;
-
-  Future<RawRgbaImage> _decode(Uint8List bytes) async {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final desc = await ui.ImageDescriptor.encoded(buffer);
-    final wide = desc.width >= desc.height;
-    final big = (wide ? desc.width : desc.height) > _maxSide;
-    final codec = await desc.instantiateCodec(
-      targetWidth: big && wide ? _maxSide : null,
-      targetHeight: big && !wide ? _maxSide : null,
-    );
-    final image = (await codec.getNextFrame()).image;
-    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    final raw = RawRgbaImage(
-        width: image.width,
-        height: image.height,
-        pixels: data!.buffer.asUint8List());
-    image.dispose();
-    codec.dispose();
-    desc.dispose();
-    buffer.dispose();
-    return raw;
-  }
 
   Future<void> _merge() async {
     final docs =
@@ -156,11 +233,10 @@ class _ImageMergeScreenState extends State<ImageMergeScreen> {
           bottomNavigationBar: SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: FilledButton(
-                onPressed: _busy || _selected.isEmpty ? null : _merge,
-                child: Text(_busy
-                    ? 'جارٍ الدمج…'
-                    : 'إنشاء PDF (${_selected.length})'),
+              child: AppButton(
+                loading: _busy,
+                onPressed: _selected.isEmpty ? null : _merge,
+                label: 'إنشاء PDF (${_selected.length})',
               ),
             ),
           ),

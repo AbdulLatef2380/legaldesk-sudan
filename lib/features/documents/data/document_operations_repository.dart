@@ -685,7 +685,8 @@ class DocumentOperationsRepository {
 
     final conflicts = await findFolderLinkedConflicts(folderId);
     if (conflicts.isNotEmpty &&
-        resolution == FolderLinkResolution.blockIfLinked) {
+        resolution == FolderLinkResolution.blockIfLinked &&
+        (await getTrashPolicy()).blockLinkedFolderDelete) {
       await _db.logAudit(
         action: 'folder.delete_blocked_linked_docs',
         entityType: 'folder',

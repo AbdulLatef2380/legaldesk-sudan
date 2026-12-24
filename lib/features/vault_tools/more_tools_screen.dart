@@ -202,7 +202,7 @@ class MoreToolsScreen extends StatelessWidget {
     if (!context.mounted) return;
     final category = await choose<DocumentPrimaryCategory>(context, 'التصنيف', [
       for (final c in DocumentPrimaryCategory.values)
-        (c, c.code == old['primary_category'] ? '✓ ${c.labelAr}' : c.labelAr)
+        (c, c.code == old['primary_category'] ? '${c.labelAr} (الحالي)' : c.labelAr)
     ]);
     if (category == null || !context.mounted) return;
     const fields = {

@@ -7,11 +7,22 @@ import '../../../../core/security/app_error.dart';
 import '../../../templates/data/template_repository.dart';
 import '../../../document_editor/domain/document_ast.dart';
 import '../../../templates/domain/legal_draft_templates.dart';
+import '../../../templates/presentation/ready_templates_tab.dart';
 import '../vault_home_screen.dart';
+import '../../../../core/widgets/pane_app_bar.dart';
 
 class LegalDraftsEditorScreen extends StatefulWidget {
-  const LegalDraftsEditorScreen({super.key, required this.open});
+  const LegalDraftsEditorScreen({
+    super.key,
+    required this.open,
+    this.canDraft = true,
+    this.onOpenTemplate,
+  });
   final OpenVault open;
+
+  /// عند false تُعرض النماذج الجاهزة فقط.
+  final bool canDraft;
+  final void Function(String title, DocumentAst ast)? onOpenTemplate;
 
   @override
   State<LegalDraftsEditorScreen> createState() =>
@@ -86,20 +97,25 @@ class _LegalDraftsEditorScreenState extends State<LegalDraftsEditorScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: widget.canDraft ? 3 : 1,
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('محرر المذكرات والطلبات'),
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: 'تحرير مسودة'),
-              Tab(text: 'المسودات المحفوظة'),
-            ],
-          ),
+        appBar: PaneAppBar(
+          title: const Text('القوالب'),
+          bottom: widget.canDraft
+              ? const TabBar(
+                  isScrollable: true,
+                  tabs: [
+                    Tab(text: 'نماذج جاهزة'),
+                    Tab(text: 'تحرير مسودة'),
+                    Tab(text: 'المسودات المحفوظة'),
+                  ],
+                )
+              : null,
         ),
         body: TabBarView(
           children: [
-            SingleChildScrollView(
+            ReadyTemplatesTab(onOpen: widget.onOpenTemplate),
+            if (widget.canDraft) SingleChildScrollView(
               padding: const EdgeInsets.all(12),
               child: Column(spacing: 12, 
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -109,7 +125,7 @@ class _LegalDraftsEditorScreenState extends State<LegalDraftsEditorScreen> {
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<LegalDraftType>(
+                  DropdownButtonFormField<LegalDraftType>(icon: const Icon(AppIcons.expandMore), 
                     value: _selectedType,
                     decoration: const InputDecoration(labelText: 'نوع المحرر'),
                     items: [
@@ -173,7 +189,7 @@ class _LegalDraftsEditorScreenState extends State<LegalDraftsEditorScreen> {
                 ],
               ),
             ),
-            FutureBuilder<List<TemplateRecord>>(
+            if (widget.canDraft) FutureBuilder<List<TemplateRecord>>(
               future: _savedFuture,
               builder: (_, snap) {
                 final list = snap.data ?? const <TemplateRecord>[];

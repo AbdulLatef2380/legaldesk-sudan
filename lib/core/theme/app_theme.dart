@@ -1,8 +1,25 @@
 import 'package:flutter/material.dart';
 
+import '../design/motion.dart';
+import '../design/tokens.dart';
+import '../design/typography.dart';
+
 /// لون وظيفي لكل منطقة من التطبيق. الأساس رمادي وأبيض، واللون لا يظهر إلا ليدل
 /// على معنى: أين أنت، وما نوع السجل، وما الذي يستعجل.
 enum Area { overview, work, docs, knowledge, system, urgent }
+
+/// خلفية الصفحات: لون للوضع النهاري وآخر لليلي.
+enum AppBackground {
+  standard('كريمي (الهوية)', 'Ivory (brand)', Color(0xFFF5F3ED), Color(0xFF0D1928)),
+  plain('أبيض / أسود', 'White / Black', Color(0xFFFFFFFF), Color(0xFF000000)),
+  warm('دافئ', 'Warm', Color(0xFFF6F2EA), Color(0xFF1C1915)),
+  blue('أزرق هادئ', 'Soft blue', Color(0xFFEDF2F8), Color(0xFF131A23)),
+  green('أخضر هادئ', 'Soft green', Color(0xFFEDF4F0), Color(0xFF131C18));
+
+  const AppBackground(this.labelAr, this.labelEn, this.light, this.dark);
+  final String labelAr, labelEn;
+  final Color light, dark;
+}
 
 @immutable
 class AppPalette extends ThemeExtension<AppPalette> {
@@ -25,34 +42,40 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color overview, work, docs, knowledge, system, urgent;
 
   static const light = AppPalette(
-    page: Color(0xFFF4F5F7),
+    page: Color(0xFFF5F3ED),
     surface: Color(0xFFFFFFFF),
-    muted: Color(0xFFE9EBEE),
-    line: Color(0xFFE0E3E8),
-    ink: Color(0xFF1D2024),
-    inkMuted: Color(0xFF585F68),
-    overview: Color(0xFF454D57),
-    work: Color(0xFF2D5F8F),
-    docs: Color(0xFF1F6E66),
-    knowledge: Color(0xFF855D14),
-    system: Color(0xFF636A73),
+    muted: Color(0xFFECE9E1),
+    line: Color(0xFFE5E1D8),
+    ink: Color(0xFF202B36),
+    inkMuted: Color(0xFF697581),
+    overview: Color(0xFF14263D),
+    work: Color(0xFF14263D),
+    docs: Color(0xFF176B67),
+    knowledge: Color(0xFF856134),
+    system: Color(0xFF697581),
     urgent: Color(0xFFA63F36),
   );
 
   static const dark = AppPalette(
-    page: Color(0xFF17191C),
-    surface: Color(0xFF202327),
-    muted: Color(0xFF2B2F34),
-    line: Color(0xFF383D44),
-    ink: Color(0xFFECEEF0),
-    inkMuted: Color(0xFFA6AEB7),
-    overview: Color(0xFFBAC2CC),
-    work: Color(0xFF8DB8E3),
-    docs: Color(0xFF7DC6BD),
-    knowledge: Color(0xFFDDB666),
-    system: Color(0xFF9FA7B1),
+    page: Color(0xFF0D1928),
+    surface: Color(0xFF14263D),
+    muted: Color(0xFF1D334F),
+    line: Color(0xFF2B425F),
+    ink: Color(0xFFF5F3ED),
+    inkMuted: Color(0xFFA9B4C0),
+    overview: Color(0xFFC5D0DE),
+    work: Color(0xFF9DB8DC),
+    docs: Color(0xFF6FC2BC),
+    knowledge: Color(0xFFD2AD7A),
+    system: Color(0xFFA9B4C0),
     urgent: Color(0xFFEE978E),
   );
+
+  AppPalette withPage(Color color) => AppPalette(
+        page: color, surface: surface, muted: muted, line: line,
+        ink: ink, inkMuted: inkMuted, overview: overview, work: work,
+        docs: docs, knowledge: knowledge, system: system, urgent: urgent,
+      );
 
   Color of(Area area) => switch (area) {
         Area.overview => overview,
@@ -85,7 +108,13 @@ extension AppPaletteX on BuildContext {
 /// رمادي النصوص الثانوية المقروء على السطحين الفاتح والداكن.
 const Color kHintGrey = Color(0xFF777E87);
 
-/// اللون الافتراضي: جرافيت محايد.
+/// ألوان الهوية. الذهبي للتفاصيل المهمة فقط.
+const Color kBrandNavy = Color(0xFF14263D);
+const Color kBrandDeep = Color(0xFF0D1928);
+const Color kBrandTeal = Color(0xFF176B67);
+const Color kBrandGold = Color(0xFFB58A54);
+
+/// اللون الافتراضي: كحلي الهوية.
 const String kGraphiteHex = '#334155';
 
 /// ثيم التطبيق المبني يدوياً (دون توليد ألوان من بذرة).
@@ -94,18 +123,20 @@ ThemeData buildAppTheme(
   String accentHex = kGraphiteHex,
   String? fontFamily,
   bool compact = false,
+  AppBackground background = AppBackground.standard,
 }) {
   final isDark = brightness == Brightness.dark;
-  final p = isDark ? AppPalette.dark : AppPalette.light;
+  final p = (isDark ? AppPalette.dark : AppPalette.light)
+      .withPage(isDark ? background.dark : background.light);
 
   final Color accent;
   if (accentHex == kGraphiteHex) {
-    accent = isDark ? const Color(0xFFCBD5E6) : const Color(0xFF1B2A41);
+    accent = isDark ? const Color(0xFFC9D6E8) : kBrandNavy;
   } else {
     final chosen = Color(0xFF000000 | int.parse(accentHex.substring(1), radix: 16));
     accent = isDark ? Color.lerp(chosen, Colors.white, 0.58)! : chosen;
   }
-  final onAccent = isDark ? const Color(0xFF17191C) : Colors.white;
+  final onAccent = isDark ? kBrandDeep : Colors.white;
 
   final scheme = ColorScheme(
     brightness: brightness,
@@ -148,7 +179,7 @@ ThemeData buildAppTheme(
         side: side == null ? BorderSide.none : BorderSide(color: side),
       );
   OutlineInputBorder field(Color c, [double w = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         borderSide: BorderSide(color: c, width: w),
       );
 
@@ -157,26 +188,22 @@ ThemeData buildAppTheme(
     brightness: brightness,
     colorScheme: scheme,
     fontFamily: fontFamily,
+    fontFamilyFallback: AppFonts.uiFallback,
     visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
   );
 
-  TextStyle? strong(TextStyle? s, double size) =>
-      s?.copyWith(fontSize: size, fontWeight: FontWeight.w700, letterSpacing: 0, height: 1.35);
-  TextStyle? body(TextStyle? s) => s?.copyWith(letterSpacing: 0, height: 1.5);
-  final t = base.textTheme;
-  final text = t.copyWith(
-    headlineSmall: strong(t.headlineSmall, 22),
-    titleLarge: strong(t.titleLarge, 19),
-    titleMedium: strong(t.titleMedium, 16),
-    titleSmall: strong(t.titleSmall, 14),
-    bodyLarge: body(t.bodyLarge),
-    bodyMedium: body(t.bodyMedium),
-    bodySmall: body(t.bodySmall)?.copyWith(color: p.inkMuted),
-  );
+  final text = AppType.scale(base.textTheme, p.inkMuted);
 
   return base.copyWith(
     extensions: [p],
     textTheme: text,
+    splashFactory: InkRipple.splashFactory,
+    splashColor: p.ink.withValues(alpha: 0.08),
+    highlightColor: p.ink.withValues(alpha: 0.04),
+    iconTheme: base.iconTheme.copyWith(size: AppIconSize.lg),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: AppPageTransitionsBuilder()},
+    ),
     scaffoldBackgroundColor: p.page,
     dividerTheme: DividerThemeData(color: p.line, space: 1, thickness: 1),
     appBarTheme: AppBarTheme(
@@ -191,40 +218,57 @@ ThemeData buildAppTheme(
     cardTheme: CardThemeData(
       color: p.surface,
       elevation: 0,
-      margin: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+      margin: const EdgeInsets.symmetric(vertical: AppSpace.xxs),
       clipBehavior: Clip.antiAlias,
-      shape: shape(12, p.line),
+      shape: shape(AppRadius.card, p.line),
+    ),
+    expansionTileTheme: const ExpansionTileThemeData(
+      shape: Border(),
+      collapsedShape: Border(),
     ),
     listTileTheme: ListTileThemeData(
       iconColor: p.inkMuted,
       subtitleTextStyle: text.bodySmall,
-      minVerticalPadding: 10,
+      minVerticalPadding: AppSpace.sm,
     ),
+    // الأساسي: FilledButton. الثانوي: OutlinedButton. النصي: TextButton.
+    // الخطير: AppButtonStyles. التحميل: AppButton.
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size(64, 48), shape: shape(8)),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, AppSize.control),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.xs),
+        iconSize: AppIconSize.md,
+        shape: shape(AppRadius.control),
+      ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(64, 48),
-        shape: shape(8),
+        minimumSize: const Size(64, AppSize.control),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.xs),
+        iconSize: AppIconSize.md,
+        shape: shape(AppRadius.control),
         side: BorderSide(color: p.line),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(shape: shape(8)),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, AppSize.textButton),
+        iconSize: AppIconSize.md,
+        shape: shape(AppRadius.control),
+      ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: accent,
       foregroundColor: onAccent,
-      elevation: 1,
-      highlightElevation: 2,
-      shape: shape(10),
+      elevation: 0,
+      highlightElevation: 0,
+      shape: shape(AppRadius.card),
     ),
     chipTheme: base.chipTheme.copyWith(
       backgroundColor: p.surface,
       selectedColor: p.muted,
       side: BorderSide(color: p.line),
-      shape: shape(8),
+      shape: shape(AppRadius.chip),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -234,17 +278,30 @@ ThemeData buildAppTheme(
       focusedBorder: field(accent, 2),
       errorBorder: field(p.urgent),
       focusedErrorBorder: field(p.urgent, 2),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.md,
+        vertical: AppSpace.sm,
+      ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: p.surface,
       elevation: 3,
-      shape: shape(12, p.line),
+      shape: shape(AppRadius.popup, p.line),
       titleTextStyle: text.titleLarge?.copyWith(color: p.ink),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: p.surface,
       showDragHandle: true,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.popup)),
+      ),
+    ),
+    datePickerTheme: DatePickerThemeData(shape: shape(AppRadius.popup)),
+    timePickerTheme: TimePickerThemeData(shape: shape(AppRadius.popup)),
+    popupMenuTheme: PopupMenuThemeData(
+      color: p.surface,
+      shape: shape(AppRadius.control, p.line),
     ),
     drawerTheme: DrawerThemeData(backgroundColor: p.surface),
     navigationBarTheme: NavigationBarThemeData(
@@ -265,14 +322,14 @@ ThemeData buildAppTheme(
     tabBarTheme: TabBarThemeData(
       labelColor: p.ink,
       unselectedLabelColor: p.inkMuted,
-      indicatorColor: accent,
+      indicatorColor: kBrandGold,
       dividerColor: p.line,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: p.ink,
       contentTextStyle: text.bodyMedium?.copyWith(color: p.surface),
-      shape: shape(8),
+      shape: shape(AppRadius.control),
     ),
   );
 }

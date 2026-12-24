@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/typography.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import '../../document_editor/domain/document_ast.dart';
 import '../data/external_actions.dart';
 import '../domain/legal_documents.dart';
 import 'report_screen.dart';
+import '../../deadlines/deadline_screen.dart';
 
 Widget rtlPage(Widget child) =>
     Directionality(textDirection: TextDirection.rtl, child: child);
@@ -32,6 +34,11 @@ class LegalHubScreen extends StatelessWidget {
               subtitle: Text('الإصدار ${doc.version}'),
               onTap: () => openPage(context, LegalDocumentScreen(doc)),
             ),
+          ListTile(
+            leading: const Icon(AppIcons.folderOpen),
+            title: const Text('حاسبة مواعيد الطعن'),
+            onTap: () => openPage(context, const DeadlineScreen()),
+          ),
           ListTile(
             leading: const Icon(AppIcons.public),
             title: const Text('المصادر القانونية الرسمية'),
@@ -91,7 +98,7 @@ class LegalDocumentScreen extends StatelessWidget {
               const SizedBox(height: 16),
               Text(s.heading, style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
-              Text(s.body, style: const TextStyle(height: 1.7)),
+              Text(s.body, style: AppType.legal(context)),
             ],
           ]),
         ),
@@ -107,28 +114,68 @@ class SourcesScreen extends StatelessWidget {
     if (context.mounted) showNote(context, message);
   }
 
-  @override
-  Widget build(BuildContext context) => rtlPage(Scaffold(
-        appBar: AppBar(title: const Text('المصادر القانونية الرسمية')),
-        body: ListView(padding: const EdgeInsets.all(12), children: [
-          const Text('$kSourcesWarning\nالروابط تُفتح خارج التطبيق وتحتاج إلى اتصال بالإنترنت.'),
-          for (final s in kSources)
-            Card(
-              child: ListTile(
-                title: Text(s.name),
-                subtitle: Text('${s.body}\n${s.note}\n${s.url}\nآخر تحقق من الرابط: ${s.verified}'),
-                trailing: IconButton(
-                  tooltip: 'نسخ الرابط',
-                  icon: const Icon(AppIcons.copy),
-                  onPressed: () => _copy(context, s.url, 'نُسخ الرابط.'),
-                ),
-                onTap: () async {
-                  if (!await actions.openUrl(s.url) && context.mounted) {
-                    await _copy(context, s.url, 'تعذر فتح المتصفح؛ نُسخ الرابط.');
-                  }
-                },
-              ),
-            ),
+  Future<void> _open(BuildContext context, String url) async {
+    if (!await actions.openUrl(url) && context.mounted) {
+      await _copy(context, url, 'تعذر فتح المتصفح؛ نُسخ الرابط.');
+    }
+  }
+
+  /// متى يلجأ المستخدم إلى هذا المصدر.
+  static const _useFor = <String, String>{
+    'وزارة العدل السودانية': 'ابدأ من هنا للوصول إلى أقسام الوزارة وإعلاناتها.',
+    'بوابة قوانين السودان': 'للبحث عن نص قانون وقراءته. قارن النص بالتعديلات اللاحقة قبل الاستشهاد به.',
+    'مركز التحميل والجريدة الرسمية': 'للتأكد من نشر قانون أو تعديل، ومعرفة تاريخ نفاذه.',
+    'مركز الوثائق والمستندات': 'للاطلاع على اللوائح والقرارات المكمّلة للقوانين.',
+    'قوانين صدرت بعد الطبعة التاسعة': 'للبحث عن التشريعات الأحدث من المجموعة المطبوعة.',
+    'السلطة القضائية السودانية': 'لأخبار المحاكم ومنشورات السلطة القضائية.',
+    'مجلة الأحكام القضائية': 'للبحث عن سوابق قضائية تدعم المذكرات.',
+    'WIPO Lex – تشريعات السودان': 'لقوانين حق المؤلف والعلامات وبراءات الاختراع.',
+  };
+
+  Widget _link(BuildContext context, OfficialSource s) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    return InkWell(
+      onTap: () => _open(context, s.url),
+      onLongPress: () => _copy(context, s.url, 'نُسخ الرابط.'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(s.name,
+              style: theme.textTheme.titleMedium?.copyWith(
+                  color: color,
+                  decoration: TextDecoration.underline,
+                  decorationColor: color)),
+          const SizedBox(height: 4),
+          Text('${_useFor[s.name] ?? ''}\n${s.note}',
+              style: const TextStyle(height: 1.7)),
+          Text('${Uri.parse(s.url).host} · آخر تحقق: ${s.verified}',
+              style: theme.textTheme.bodySmall),
         ]),
-      ));
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = <String, List<OfficialSource>>{};
+    for (final s in kSources) {
+      final key = s.body.startsWith('المنظمة') ? 'مصادر دولية' : s.body;
+      groups.putIfAbsent(key, () => []).add(s);
+    }
+    return rtlPage(Scaffold(
+      appBar: AppBar(title: const Text('المصادر القانونية الرسمية')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('اضغط اسم المصدر لفتحه في المتصفح، واضغط مطولاً لنسخ رابطه.'),
+        for (final g in groups.entries) ...[
+          const SizedBox(height: 20),
+          Text(g.key, style: Theme.of(context).textTheme.titleLarge),
+          const Divider(),
+          for (final s in g.value) _link(context, s),
+        ],
+        const Divider(),
+        Text(kSourcesWarning, style: Theme.of(context).textTheme.bodySmall),
+      ]),
+    ));
+  }
 }

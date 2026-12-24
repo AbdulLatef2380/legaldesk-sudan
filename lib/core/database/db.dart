@@ -9,7 +9,7 @@ import '../storage/vault.dart';
 class VaultDb extends GeneratedDatabase {
   VaultDb(super.e, this.schemaVersion);
 
-  static const int currentSchemaVersion = 25;
+  static const int currentSchemaVersion = 26;
 
   @override
   final int schemaVersion;
@@ -1048,6 +1048,11 @@ CREATE TABLE user_delegated_permissions(
   ];
 
   /// v23: رمز خاص لكل مستخدم محلي (Argon2id) مع عداد المحاولات الفاشلة.
+  static const _v26 =
+      'CREATE TABLE library_meta(item_id TEXT PRIMARY KEY, title TEXT NOT NULL, '
+      "description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', "
+      'updated_at TEXT NOT NULL)';
+
   static const _v25 = '''
 CREATE TABLE matter_access(
   matter_id INTEGER NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
@@ -1265,6 +1270,7 @@ CREATE TABLE user_pins(
           }
           if (schemaVersion >= 24) await customStatement(_v24);
           if (schemaVersion >= 25) await customStatement(_v25);
+          if (schemaVersion >= 26) await customStatement(_v26);
         },
         onUpgrade: (m, from, to) async {
           if (from < 2 && to >= 2) {
@@ -1377,6 +1383,7 @@ CREATE TABLE user_pins(
           }
           if (from < 24 && to >= 24) await customStatement(_v24);
           if (from < 25 && to >= 25) await customStatement(_v25);
+          if (from < 26 && to >= 26) await customStatement(_v26);
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/tokens.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
@@ -14,7 +15,7 @@ class AreaIcon extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           color: context.palette.tint(area),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadius.control),
         ),
         child: Icon(icon, size: size * 0.55, color: context.palette.of(area)),
       );

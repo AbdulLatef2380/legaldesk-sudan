@@ -1,3 +1,4 @@
+import '../../../../core/theme/device_prefs.dart';
 import 'package:legaldesk/core/format/display_format.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/widgets/illustrations.dart';
@@ -12,12 +13,13 @@ import '../../../../core/platform/pdf_render_service.dart';
 import '../../../documents/data/document_classification_repository.dart';
 import '../../../documents/domain/document_classification.dart';
 import '../../../documents/presentation/document_preview_screen.dart';
+import '../../../documents/presentation/blank_page_dialog.dart';
+import '../../../documents/presentation/my_documents_screen.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import '../../../image_editor/data/image_derivative_repository.dart';
 import '../../../image_editor/domain/image_annotation_models.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import '../../../documents/data/document_operations_repository.dart';
 import '../../../document_editor/presentation/unified_ocr_editor_screen.dart';
 import '../../../ocr/data/ocr_workspace_repository.dart';
@@ -28,6 +30,8 @@ import '../../../../core/backup/backup.dart';
 import '../../../../core/security/app_error.dart';
 import '../../../../core/permissions/rbac.dart';
 import '../../../../core/storage/saf_service.dart';
+import '../../../../core/platform/image_import_service.dart';
+import 'package:flutter/services.dart';
 import '../../../archive/data/archive_repository.dart';
 import '../../../documents/data/document_repository.dart';
 import '../../../documents/domain/document_record.dart';
@@ -36,22 +40,33 @@ import '../vault_home_screen.dart';
 import '../../../image_editor/presentation/image_merge_screen.dart';
 import '../../../documents/presentation/document_extras.dart';
 
+/// إجراء يُنفَّذ فور فتح الشاشة، من قائمة «إنشاء».
+enum DocumentsAction { add, scan }
+
 /// شاشة المستندات الأصلية + استيراد وتصدير عبر Android SAF (Document Picker).
 class DocumentsSafScreen extends StatefulWidget {
   const DocumentsSafScreen({
     super.key,
     required this.open,
     this.saf = const MethodChannelSafService(),
+    this.initialAction,
   });
 
   final OpenVault open;
   final SafService saf;
+  final DocumentsAction? initialAction;
 
   @override
   State<DocumentsSafScreen> createState() => _DocumentsSafScreenState();
 }
 
 class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _runInitialAction();
+  }
+
   late final PermissionGuard _guard = widget.open.guard;
   late final DocumentRepository _docsRepo =
       DocumentRepository(widget.open.db, widget.open.session, _guard);
@@ -233,23 +248,96 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
     }
   }
 
-  /// ينشئ ورقة A4 بيضاء في الخزينة ويفتحها في المحرر.
+  /// ينشئ ورقة بالمقاس المختار في الخزينة ويفتحها في المحرر.
   Future<void> _newBlankPage() async {
+    final spec = await askBlankPage(context);
+    if (spec == null || !mounted) return;
     DocumentRecord? created;
     await _run(() async {
-      final recorder = ui.PictureRecorder();
-      Canvas(recorder).drawColor(Colors.white, BlendMode.src);
-      final image = await recorder.endRecording().toImage(1240, 1754);
-      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      final png = await renderBlankPage(spec);
       created = await _docsRepo.importOriginal(
-        originalName: 'ورقة-${DateTime.now().millisecondsSinceEpoch}.png',
-        bytes: png!.buffer.asUint8List(),
+        // المقاس في الاسم ليُطبع بحجمه الصحيح.
+        originalName:
+            'ورقة-${spec.widthMm.round()}x${spec.heightMm.round()}mm-${DateTime.now().millisecondsSinceEpoch}.png',
+        bytes: png,
         mimeType: 'image/png',
         source: 'blank_page',
       );
       return 'أُنشئت ورقة جديدة.';
     });
     if (created != null && mounted) await _editImage(created!);
+  }
+
+  void _runInitialAction() {
+    final action = widget.initialAction;
+    if (action == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      switch (action) {
+        case DocumentsAction.add:
+          _showAddSheet();
+        case DocumentsAction.scan:
+          _scanPages();
+      }
+    });
+  }
+
+  Future<void> _showAddSheet() async {
+    final choice = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final (icon, label, hint, run) in [
+              (AppIcons.imageOutlined, 'تصوير ورقة بالكاميرا', 'صفحة واحدة تعدّلها لاحقاً', _capture),
+              (AppIcons.pictureAsPdfOutlined, 'تصوير عدة صفحات إلى PDF', 'قص وتصحيح تلقائي', _scanPages),
+              (AppIcons.uploadFile, 'استيراد ملف من الهاتف', 'صورة أو PDF أو أي ملف', _importViaSaf),
+              (AppIcons.editDocument, 'ورقة فارغة', 'A4 أو A5 مع ترويستك', _newBlankPage),
+              (AppIcons.pictureAsPdfOutlined, 'دمج صور في PDF', 'من الصور المحفوظة', _mergeImages),
+            ])
+              ListTile(
+                  leading: Icon(icon),
+                  title: Text(label),
+                  subtitle: Text(hint),
+                  onTap: () => Navigator.pop<VoidCallback>(c, () => run())),
+          ]),
+        ),
+      ),
+    );
+    choice?.call();
+  }
+
+  Future<Uint8List?> _takePhoto() async {
+    MethodChannelSafService.busy = true;
+    Uint8List? raw;
+    try {
+      raw = await const MethodChannel('com.legaldesk.sudan/saf')
+          .invokeMethod<Uint8List>('captureImage');
+    } finally {
+      MethodChannelSafService.busy = false;
+    }
+    if (raw == null) return null;
+    return const ImageImportService().toJpeg(raw);
+  }
+
+  Future<void> _scanPages() =>
+      _run(() => scanPagesToPdf(context, widget.open, _docsRepo, _takePhoto));
+
+  Future<void> _capture() async {
+    await _run(() async {
+      final jpeg = await _takePhoto();
+      if (jpeg == null || !mounted) return null;
+      final name = (await askDialog(context, 'اسم الورقة ووصفها'))?.trim();
+      final stamp = DateTime.now().toIso8601String().substring(0, 16);
+      await _docsRepo.importOriginal(
+        originalName: '${name == null || name.isEmpty ? 'ورقة $stamp' : name}.jpg',
+        bytes: jpeg,
+        mimeType: 'image/jpeg',
+        source: 'camera',
+      );
+      return 'حُفظت الورقة مشفرة. افتحها لتعديل المنظور.';
+    });
   }
 
   Future<void> _importViaSaf() async {
@@ -384,7 +472,8 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
   }
 
   Future<void> _runOcr(DocumentRecord doc) async {
-    final lang = await _pick(
+    final preferred = DevicePrefs.ocrLanguage;
+    final lang = preferred.isNotEmpty ? preferred : await _pick(
         'لغة المستند',
         const ['ara', 'eng', 'ara+eng'],
         (l) => l == 'ara'
@@ -554,9 +643,12 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
               onPressed: _busy ? null : _browse,
             ),
             IconButton(
-              tooltip: 'دمج صور في PDF',
-              icon: const Icon(AppIcons.pictureAsPdfOutlined),
-              onPressed: _busy ? null : _mergeImages,
+              tooltip: 'مستنداتي',
+              icon: const Icon(AppIcons.editDocument),
+              onPressed: _busy
+                  ? null
+                  : () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => MyDocumentsScreen(open: widget.open))),
             ),
             IconButton(
               tooltip: 'بحث',
@@ -589,7 +681,7 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
                             '${fileKindLabel(d.mimeType)}، ${formatBytes(d.sizeBytes)}',
                           ),
                           onTap: () => _preview(d),
-                          trailing: PopupMenuButton<String>(
+                          trailing: PopupMenuButton<String>(icon: const Icon(AppIcons.moreVert), 
                             onSelected: (v) {
                               if (v == 'hash') _showFingerprint(d);
                               if (v == 'export') _verifyAndExportDoc(d);
@@ -657,24 +749,12 @@ class _DocumentsSafScreenState extends State<DocumentsSafScreen> {
                   );
                 },
               ),
-        floatingActionButton: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            FloatingActionButton.extended(
-              heroTag: 'blankPage',
-              onPressed: _busy ? null : _newBlankPage,
-              icon: const Icon(AppIcons.editDocument),
-              label: const Text('ورقة جديدة'),
-            ),
-            const SizedBox(height: 10),
-            FloatingActionButton.extended(
-              heroTag: 'importFile',
-              onPressed: _busy ? null : _importViaSaf,
-              icon: const Icon(AppIcons.uploadFile),
-              label: const Text('استيراد ملف'),
-            ),
-          ],
+        floatingActionButton: ShellScope.createProvided(context)
+            ? null
+            : FloatingActionButton.extended(
+          onPressed: _busy ? null : _showAddSheet,
+          icon: const Icon(AppIcons.add),
+          label: const Text('إضافة ورقة'),
         ),
       );
 }

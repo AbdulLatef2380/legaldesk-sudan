@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -6,14 +7,22 @@ import 'package:flutter/material.dart';
 import '../domain/image_annotation_models.dart';
 
 /// سحب زوايا المستند الأربع.
-class QuadEditor extends StatelessWidget {
+class QuadEditor extends StatefulWidget {
   const QuadEditor({super.key, required this.quad, required this.onChanged, required this.child});
   final PerspectiveQuad quad;
   final ValueChanged<PerspectiveQuad> onChanged;
   final Widget child;
 
   @override
+  State<QuadEditor> createState() => _QuadEditorState();
+}
+
+class _QuadEditorState extends State<QuadEditor> {
+  int? _active; // الزاوية المسحوبة حالياً
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (_, box) {
+        final quad = widget.quad, onChanged = widget.onChanged, child = widget.child;
         final size = box.biggest;
         final pts = [quad.topLeft, quad.topRight, quad.bottomRight, quad.bottomLeft];
         return Stack(clipBehavior: Clip.none, children: [
@@ -25,6 +34,9 @@ class QuadEditor extends StatelessWidget {
               top: pts[i].y * size.height - 22,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
+                onPanStart: (_) => setState(() => _active = i),
+                onPanEnd: (_) => setState(() => _active = null),
+                onPanCancel: () => setState(() => _active = null),
                 onPanUpdate: (d) {
                   final next = [...pts];
                   next[i] = NormalizedPoint(
@@ -37,12 +49,35 @@ class QuadEditor extends StatelessWidget {
                 child: const SizedBox(
                   width: 44,
                   height: 44,
-                  child: Icon(AppIcons.circle, color: Colors.blue, size: 22),
+                  child: Icon(AppIcons.circle, color: kBrandGold, size: 22),
                 ),
               ),
             ),
+          if (_active != null) _loupe(pts[_active!], size),
         ]);
       });
+
+  /// عدسة مكبرة في الزاوية العليا البعيدة عن الإصبع.
+  Widget _loupe(NormalizedPoint p, Size size) {
+    const d = 110.0;
+    final left = p.x < 0.5 ? size.width - d : 0.0;
+    final target = Offset(p.x * size.width, p.y * size.height);
+    return Positioned(
+      left: left,
+      top: 0,
+      child: IgnorePointer(
+        child: RawMagnifier(
+          size: const Size(d, d),
+          magnificationScale: 2.5,
+          focalPointOffset: target - Offset(left + d / 2, d / 2),
+          decoration: const MagnifierDecoration(
+            shape: CircleBorder(side: BorderSide(color: kBrandGold, width: 2)),
+          ),
+          child: const Center(child: Icon(AppIcons.circle, color: kBrandGold, size: 10)),
+        ),
+      ),
+    );
+  }
 }
 
 class _QuadPainter extends CustomPainter {
@@ -55,7 +90,7 @@ class _QuadPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
-          ..color = Colors.blue,
+          ..color = kBrandGold,
       );
 
   @override
@@ -71,6 +106,7 @@ class AnnotationLayer extends StatefulWidget {
     required this.onAdd,
     required this.onMove,
     required this.onEdit,
+    required this.onResize,
     this.images = const {},
     required this.child,
   });
@@ -79,6 +115,7 @@ class AnnotationLayer extends StatefulWidget {
   final void Function(NormalizedPoint start, NormalizedPoint end) onAdd;
   final void Function(int index, NormalizedPoint to) onMove;
   final void Function(int index) onEdit;
+  final void Function(int index, double size) onResize;
   final Map<String, ui.Image> images;
   final Widget child;
 
@@ -89,6 +126,8 @@ class AnnotationLayer extends StatefulWidget {
 class _AnnotationLayerState extends State<AnnotationLayer> {
   NormalizedPoint? _start, _end;
   int _moving = -1;
+  int _resizing = -1;
+  double _baseSize = 0;
 
   /// العنصر القابل للتحريك تحت الإصبع، أو -1.
   int _hit(NormalizedPoint p) => widget.annotations.lastIndexWhere((a) {
@@ -123,27 +162,47 @@ class _AnnotationLayerState extends State<AnnotationLayer> {
                     widget.onAdd(p, p);
                   }
                 },
-          onPanStart: widget.tool == null
+          // إصبع واحد: رسم أو تحريك. إصبعان: تكبير الختم أو التوقيع.
+          onScaleStart: widget.tool == null
               ? null
               : (d) {
-                  _start = _end = norm(d.localPosition);
-                  _moving = _hit(_start!);
+                  final p = norm(d.localFocalPoint);
+                  if (d.pointerCount >= 2) {
+                    if (widget.tool != ImageAnnotationKind.stamp) return;
+                    final hit = _hit(p);
+                    _resizing = hit >= 0
+                        ? hit
+                        : widget.annotations.lastIndexWhere((a) => a.kind == ImageAnnotationKind.stamp);
+                    if (_resizing >= 0) _baseSize = widget.annotations[_resizing].size;
+                    return;
+                  }
+                  _start = _end = p;
+                  _moving = _hit(p);
                 },
-          onPanUpdate: widget.tool == null
+          onScaleUpdate: widget.tool == null
               ? null
               : (d) {
-                  _end = norm(d.localPosition);
+                  if (_resizing >= 0) {
+                    widget.onResize(_resizing, (_baseSize * d.scale).clamp(0.05, 0.9));
+                    return;
+                  }
+                  if (_start == null) return;
+                  _end = norm(d.localFocalPoint);
                   if (_moving >= 0) widget.onMove(_moving, _end!);
                 },
-          onPanEnd: widget.tool == null
+          onScaleEnd: widget.tool == null
               ? null
-              : (_) {
-                  if (_start != null && widget.tool != ImageAnnotationKind.text &&
+              : (d) {
+                  // pointerCount > 0 يعني أن إصبعاً ثانياً لمس الشاشة: لا تُنشئ عنصراً.
+                  if (d.pointerCount == 0 &&
+                      _start != null &&
+                      widget.tool != ImageAnnotationKind.text &&
                       widget.tool != ImageAnnotationKind.stamp) {
                     widget.onAdd(_start!, _end!);
                   }
                   _start = null;
                   _moving = -1;
+                  _resizing = -1;
                 },
           child: CustomPaint(
             foregroundPainter: AnnotationPainter(widget.annotations, widget.images),

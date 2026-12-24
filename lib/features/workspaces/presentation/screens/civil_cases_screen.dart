@@ -65,7 +65,7 @@ class _CivilCasesScreenState extends State<CivilCasesScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<CivilSubCategory>(
+                DropdownButtonFormField<CivilSubCategory>(icon: const Icon(AppIcons.expandMore), 
                   value: sub,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'التصنيف الفرعي'),
@@ -228,10 +228,10 @@ class _CivilCasesScreenState extends State<CivilCasesScreen> {
                               Card(
                                 margin: const EdgeInsets.symmetric(
                                   horizontal: 12,
-                                  vertical: 6,
+                                  vertical: 8,
                                 ),
                                 child: ListTile(
-                                  leading: const Icon(AppIcons.balance),
+                                  leading: const Icon(AppIcons.accountBalanceOutlined),
                                   title: Text(item.subject),
                                   subtitle: Text(
                                     '${item.subCategory.labelAr}'

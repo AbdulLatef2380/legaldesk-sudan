@@ -157,7 +157,7 @@ class _CourtsJurisdictionScreenState extends State<CourtsJurisdictionScreen> {
                         vertical: 4,
                       ),
                       child: ListTile(
-                        leading: const Icon(AppIcons.gavel),
+                        leading: const Icon(AppIcons.folderOpen),
                         title: Text(c.name),
                         subtitle: Text(details),
                         trailing: Switch(

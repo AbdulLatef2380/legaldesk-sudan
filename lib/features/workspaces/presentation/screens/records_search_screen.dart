@@ -77,7 +77,7 @@ class _RecordsSearchScreenState extends State<RecordsSearchScreen> {
               return ListView(children: [
                 for (final (isCase, id, title, details) in list)
                   ListTile(
-                    leading: Icon(isCase ? AppIcons.gavel : AppIcons.personOutline),
+                    leading: Icon(isCase ? AppIcons.folderOpen : AppIcons.personOutline),
                     title: Text(title),
                     subtitle: Text(details),
                     onTap: isCase ? () => widget.onOpenCase(id) : null,

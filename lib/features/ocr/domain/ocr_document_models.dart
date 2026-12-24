@@ -119,6 +119,23 @@ class OcrTextProcessor {
     return paragraphs;
   }
 
+  /// ينظف شوائب OCR الشكلية دون تغيير الكلمات أو الأرقام.
+  static String cleanArabic(String text) {
+    const letter = r'[\u0621-\u063A\u0641-\u064A]';
+    return text
+        .replaceAll(RegExp(r'[\u200E\u200F\u202A-\u202E\u2066-\u2069\r]'), '')
+        // التطويل داخل الكلمة فقط؛ يبقى في «هـ» و«174ـ».
+        .replaceAll(RegExp('(?<=$letter)\u0640+(?=$letter)'), '')
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .replaceAll(RegExp(r' *\n *'), '\n')
+        .replaceAll(RegExp(r' +(?=[،؛؟:!,;])'), '')
+        .replaceAll(RegExp('(?<=$letter),'), '،')
+        .replaceAll(RegExp('(?<=$letter);'), '؛')
+        .replaceAll(RegExp('(?<=$letter) ?\\?'), '؟')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  }
+
   /// دمج أسطر OCR المقطوعة في فقرات: السطر الفارغ أو علامة نهاية الجملة
   /// في آخر السطر تبدأ فقرة جديدة.
   static String reflowLines(String text) {

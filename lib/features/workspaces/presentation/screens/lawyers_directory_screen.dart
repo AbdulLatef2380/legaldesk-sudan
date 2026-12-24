@@ -54,7 +54,7 @@ class _LawyersDirectoryScreenState extends State<LawyersDirectoryScreen> {
                     children: [
                       for (final caseId in caseIds)
                         ListTile(
-                          leading: const Icon(AppIcons.gavelOutlined),
+                          leading: const Icon(AppIcons.folderOpen),
                           title: Text(
                             byId[caseId]?.subject ??
                                 byId[caseId]?.externalCaseNumber ??

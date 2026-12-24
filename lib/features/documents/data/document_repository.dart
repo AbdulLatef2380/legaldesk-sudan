@@ -128,7 +128,8 @@ class DocumentRepository {
         ? "document_id IN (SELECT entity_id FROM folder_items WHERE folder_id = ? AND entity_type = 'document')"
         : "document_id ${archived ? '' : 'NOT '}IN (SELECT document_id FROM document_archive_metadata WHERE archive_status = 'archived')";
     final rows = await _db.customSelect(
-      'SELECT * FROM documents WHERE deleted_at IS NULL AND $filter '
+      "SELECT * FROM documents WHERE deleted_at IS NULL AND classification != 'signature' "
+      'AND $filter '
       'AND ${_db.documentScope('documents')} '
       'ORDER BY imported_at DESC LIMIT ?',
       variables: [
@@ -141,7 +142,7 @@ class DocumentRepository {
 
   Future<List<DocumentRecord>> list() async => (await _db
           .customSelect(
-            "SELECT * FROM documents WHERE deleted_at IS NULL AND ${_db.documentScope('documents')} ORDER BY imported_at DESC",
+            "SELECT * FROM documents WHERE deleted_at IS NULL AND classification != 'signature' AND ${_db.documentScope('documents')} ORDER BY imported_at DESC",
           )
           .get())
       .map((r) => DocumentRecord.fromRow(r.data))

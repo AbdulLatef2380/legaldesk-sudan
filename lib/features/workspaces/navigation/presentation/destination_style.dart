@@ -9,7 +9,7 @@ extension DestinationStyle on NavDestinationId {
         NavDestinationId.dashboard => AppIcons.dashboardOutlined,
         NavDestinationId.clients => AppIcons.peopleOutline,
         NavDestinationId.matters => AppIcons.folderCopyOutlined,
-        NavDestinationId.cases => AppIcons.gavelOutlined,
+        NavDestinationId.cases => AppIcons.folderOpen,
         NavDestinationId.hearings => AppIcons.eventNoteOutlined,
         NavDestinationId.documents => AppIcons.descriptionOutlined,
         NavDestinationId.reminders => AppIcons.alarmOutlined,

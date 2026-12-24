@@ -1,3 +1,4 @@
+import 'package:legaldesk/core/design/tokens.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/permissions/rbac.dart';
@@ -6,11 +7,59 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/area_icon.dart';
 import '../../../../core/widgets/pane_app_bar.dart';
 import '../../../../core/widgets/theme_toggle.dart';
+import '../domain/main_sections.dart';
 import '../domain/navigation_models.dart';
 import 'destination_style.dart';
 
-/// هيكل التنقل الرئيسي المتجاوب (هاتف: Drawer / تابلت: Rail / شاشة عريضة: Sidebar)
-/// مع قائمة رئيسية تتغير ديناميكياً حسب الدور والصلاحيات ونوع الخزينة.
+/// تبويب إضافي داخل قسم لا يقابله [NavDestinationId] مستقل (القوالب، الصور...).
+class ShellPane {
+  const ShellPane({
+    required this.id,
+    required this.section,
+    required this.labelAr,
+    required this.labelEn,
+    required this.requires,
+    required this.builder,
+  });
+
+  final String id;
+  final MainSection section;
+  final String labelAr;
+  final String labelEn;
+
+  /// يظهر التبويب فقط لمن يملك الوصول إلى هذه الوجهة.
+  final NavDestinationId requires;
+  final Widget Function(BuildContext context, bool isArabic) builder;
+}
+
+/// إجراء في قائمة «إنشاء».
+class CreateAction {
+  const CreateAction({
+    required this.labelAr,
+    required this.labelEn,
+    required this.icon,
+    required this.run,
+    this.sections = const {},
+    this.paneId,
+  });
+
+  final String labelAr;
+  final String labelEn;
+  final IconData icon;
+
+  /// الأقسام التي يتصدر فيها الإجراء القائمة.
+  final Set<MainSection> sections;
+
+  /// إن حُدد، لا يظهر الإجراء إلا داخل هذا التبويب.
+  final String? paneId;
+
+  /// ينفذ الإجراء ويعيد الوجهة التي ينبغي الانتقال إليها، أو null للبقاء.
+  final Future<NavDestinationId?> Function() run;
+}
+
+/// هيكل التنقل الرئيسي: أربع وجهات (مساحة العمل، القضايا، المستندات، المكتبة)
+/// وزر «إنشاء» سياقي. الهاتف: شريط سفلي، التابلت: Rail، الشاشة العريضة: Sidebar.
+/// كل قسم وتبويب يُرشَّح حسب الدور والصلاحيات ونوع الخزينة.
 class MainNavigationShell extends StatefulWidget {
   const MainNavigationShell({
     super.key,
@@ -22,9 +71,17 @@ class MainNavigationShell extends StatefulWidget {
     this.initialArabic = true,
     this.onLockVault,
     this.appBarActions = const [],
+    this.extraPanes = const [],
+    this.createActions = const [],
+    this.paneAction,
   });
 
   final List<Widget> appBarActions;
+  final List<ShellPane> extraPanes;
+  final List<CreateAction> createActions;
+
+  /// زر اختياري يخص التبويب المعروض، يثبت في نهاية صف التبويبات.
+  final Widget? Function(String paneId, bool isArabic)? paneAction;
   final String vaultName;
   final VaultType vaultType;
   final PermissionGuard guard;
@@ -44,53 +101,86 @@ class MainNavigationShell extends StatefulWidget {
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
   late bool _isArabic = widget.initialArabic;
-  late List<NavMenuItem> _items = RoleBasedNavigationResolver.resolve(
-    guard: widget.guard,
-    vaultType: widget.vaultType,
-  );
-  late NavDestinationId _selected = _safeInitial(widget.initialDestination);
 
-  @override
-  void didUpdateWidget(covariant MainNavigationShell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.guard.role != widget.guard.role ||
-        oldWidget.guard.delegatedPermissions !=
-            widget.guard.delegatedPermissions ||
-        oldWidget.vaultType != widget.vaultType) {
-      _items = RoleBasedNavigationResolver.resolve(
+  /// معرف التبويب المعروض: رمز الوجهة أو معرف [ShellPane].
+  late String _selected = _safeInitial(widget.initialDestination).code;
+
+  /// يزداد بعد كل إنشاء ليعاد تحميل الشاشة المعروضة.
+  int _epoch = 0;
+
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  bool _can(NavDestinationId id) => RoleBasedNavigationResolver.canAccess(
+        id,
         guard: widget.guard,
         vaultType: widget.vaultType,
       );
-      if (!_items.any((e) => e.id == _selected)) {
-        _selected = RoleBasedNavigationResolver.defaultDestination(
-          guard: widget.guard,
-          vaultType: widget.vaultType,
-        );
-      }
-    }
-  }
 
   NavDestinationId _safeInitial(NavDestinationId? requested) {
-    if (requested != null &&
-        RoleBasedNavigationResolver.canAccess(
-          requested,
-          guard: widget.guard,
-          vaultType: widget.vaultType,
-        )) {
-      return requested;
-    }
+    // استخراج النص يبدأ من مستند.
+    if (requested == NavDestinationId.ocr) requested = NavDestinationId.documents;
+    if (requested != null && _can(requested)) return requested;
     return RoleBasedNavigationResolver.defaultDestination(
       guard: widget.guard,
       vaultType: widget.vaultType,
     );
   }
 
+  List<String> _panesOf(MainSection section) => [
+        for (final id in kSectionDestinations[section]!)
+          if (_can(id)) id.code,
+        for (final p in widget.extraPanes)
+          if (p.section == section && _can(p.requires)) p.id,
+      ];
+
+  List<MainSection> get _sections => [
+        for (final s in MainSection.values)
+          if (_panesOf(s).isNotEmpty) s,
+      ];
+
+  NavDestinationId? _destinationOf(String pane) {
+    for (final id in NavDestinationId.values) {
+      if (id.code == pane) return id;
+    }
+    return null;
+  }
+
+  ShellPane? _extraOf(String pane) {
+    for (final p in widget.extraPanes) {
+      if (p.id == pane) return p;
+    }
+    return null;
+  }
+
+  /// القسم الذي ينتمي إليه التبويب المعروض؛ null للوجهات الثانوية.
+  MainSection? get _section {
+    for (final s in MainSection.values) {
+      if (_panesOf(s).contains(_selected)) return s;
+    }
+    return null;
+  }
+
+  String _paneLabel(String pane) {
+    final extra = _extraOf(pane);
+    if (extra != null) return _isArabic ? extra.labelAr : extra.labelEn;
+    final id = _destinationOf(pane)!;
+    // داخل القسم تُسمى الوجهة بما يميزها عن اسم القسم.
+    return switch (id) {
+      NavDestinationId.cases => _isArabic ? 'السجل' : 'Register',
+      NavDestinationId.editor => _isArabic ? 'المذكرات' : 'Memos',
+      NavDestinationId.legalLibrary => _isArabic ? 'المراجع' : 'References',
+      _ => id.label(_isArabic),
+    };
+  }
+
+  String get _title =>
+      _section?.label(_isArabic) ?? _destinationOf(_selected)!.label(_isArabic);
+
+  void _select(String pane) => setState(() => _selected = pane);
+
   void _navigateTo(NavDestinationId target) {
-    if (!RoleBasedNavigationResolver.canAccess(
-      target,
-      guard: widget.guard,
-      vaultType: widget.vaultType,
-    )) {
+    if (target == NavDestinationId.ocr) target = NavDestinationId.documents;
+    if (!_can(target)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -102,25 +192,87 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       );
       return;
     }
-    setState(() => _selected = target);
+    _select(target.code);
   }
 
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  void _openSection(MainSection section) => _select(_panesOf(section).first);
 
-  /// أهم أربع وجهات للشريط السفلي في الهاتف، مما يسمح به دور المستخدم.
-  List<NavDestinationId> get _primary => const [
-        NavDestinationId.dashboard,
-        NavDestinationId.cases,
-        NavDestinationId.hearings,
-        NavDestinationId.documents,
-        NavDestinationId.legalLibrary,
-        NavDestinationId.reminders,
-      ].where((id) => _items.any((e) => e.id == id)).take(4).toList();
+  // ───────────────────────── إنشاء ─────────────────────────
+
+  List<CreateAction> get _visibleActions => [
+        for (final a in widget.createActions)
+          if (a.paneId == null || a.paneId == _selected) a,
+      ];
+
+  /// الشاشات التي لها زر إضافة خاص أو شريط أدوات سفلي لا يعلوها زر «إنشاء».
+  bool get _showCreate =>
+      _visibleActions.isNotEmpty &&
+      _section != null &&
+      _selected != NavDestinationId.editor.code;
+
+  Future<void> _openCreateMenu() async {
+    final section = _section;
+    bool isHere(CreateAction a) =>
+        a.paneId != null || a.sections.contains(section);
+    final here = _visibleActions.where(isHere).toList();
+    final rest = _visibleActions.where((a) => !isHere(a)).toList();
+
+    final action = await showModalBottomSheet<CreateAction>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) {
+        Widget tile(CreateAction a) => ListTile(
+              leading: Icon(a.icon),
+              title: Text(_isArabic ? a.labelAr : a.labelEn),
+              onTap: () => Navigator.pop(sheet, a),
+            );
+        return Directionality(
+          textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
+          child: SafeArea(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final a in here) tile(a),
+                  if (here.isNotEmpty && rest.isNotEmpty) const Divider(),
+                  for (final a in rest) tile(a),
+                  const SizedBox(height: AppSpace.xs),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (action == null || !mounted) return;
+    final target = await action.run();
+    if (!mounted) return;
+    setState(() {
+      if (target != null && _can(target)) _selected = target.code;
+      _epoch++;
+    });
+  }
+
+  Widget _createButton({bool compact = false}) => compact
+      ? FloatingActionButton(
+          heroTag: 'shell_create',
+          tooltip: _isArabic ? 'إنشاء' : 'Create',
+          onPressed: _openCreateMenu,
+          child: const Icon(AppIcons.add),
+        )
+      : FloatingActionButton.extended(
+          heroTag: 'shell_create',
+          onPressed: _openCreateMenu,
+          icon: const Icon(AppIcons.add),
+          label: Text(_isArabic ? 'إنشاء' : 'Create'),
+        );
+
+  // ───────────────────────── البناء ─────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final selectedIndex = _items.indexWhere((e) => e.id == _selected);
-    final safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
+    final sections = _sections;
+    final current = _section;
 
     return Directionality(
       textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
@@ -128,25 +280,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 960;
           final isMedium = constraints.maxWidth >= 600 && !isWide;
-
-          final content = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // يُخفى الشرح عندما تكون الشاشة قصيرة (الوضع الأفقي).
-              if (constraints.maxHeight >= 520) _buildIntro(),
-              Expanded(
-                child: ShellScope(
-                  child: Builder(
-                    builder: (context) => widget.destinationBuilder(
-                      context,
-                      _selected,
-                      _isArabic,
-                      _navigateTo,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          final content = _buildContent(current);
+          final drawer = Drawer(
+            child: SafeArea(child: _buildMenu(closeDrawerOnTap: true)),
           );
 
           if (isWide) {
@@ -157,9 +293,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     width: 264,
                     child: Material(
                       color: context.palette.surface,
-                      child: SafeArea(
-                        child: _buildSidebarContent(closeDrawerOnTap: false),
-                      ),
+                      child: SafeArea(child: _buildMenu(closeDrawerOnTap: false)),
                     ),
                   ),
                   const VerticalDivider(width: 1),
@@ -167,6 +301,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     child: Scaffold(
                       appBar: _buildAppBar(narrow: false, showMenuButton: false),
                       body: content,
+                      floatingActionButton: _showCreate ? _createButton() : null,
                     ),
                   ),
                 ],
@@ -175,102 +310,132 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           }
 
           if (isMedium) {
+            final index = current == null ? null : sections.indexOf(current);
             return Scaffold(
-              appBar: _buildAppBar(narrow: false, showMenuButton: false),
+              key: _scaffoldKey,
+              appBar: _buildAppBar(narrow: false, showMenuButton: true),
+              drawer: drawer,
+              floatingActionButton: _showCreate ? _createButton() : null,
               body: Row(
                 children: [
-                  // ثلاثة عشر عنصراً لا تتسع لكل ارتفاع؛ الشريط قابل للتمرير.
-                  LayoutBuilder(
-                    builder: (context, box) => SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(minHeight: box.maxHeight),
-                        child: IntrinsicHeight(
-                          child: NavigationRail(
-                            selectedIndex: safeIndex,
-                            onDestinationSelected: (idx) => _navigateTo(_items[idx].id),
-                            labelType: NavigationRailLabelType.all,
-                            destinations: [
-                              for (final item in _items)
-                                NavigationRailDestination(
-                                  icon: Icon(item.id.icon),
-                                  selectedIcon: Icon(
-                                    item.id.icon,
-                                    color: context.palette.of(item.id.area),
-                                  ),
-                                  label: Text(item.label(_isArabic)),
-                                ),
-                            ],
+                  if (sections.length >= 2) ...[
+                    NavigationRail(
+                      selectedIndex: index,
+                      onDestinationSelected: (i) => _openSection(sections[i]),
+                      labelType: NavigationRailLabelType.all,
+                      destinations: [
+                        for (final s in sections)
+                          NavigationRailDestination(
+                            icon: Icon(_sectionIcon(s)),
+                            label: Text(s.label(_isArabic)),
                           ),
-                        ),
-                      ),
+                      ],
                     ),
-                  ),
-                  const VerticalDivider(width: 1),
+                    const VerticalDivider(width: 1),
+                  ],
                   Expanded(child: content),
                 ],
               ),
             );
           }
 
-          final primary = _primary;
-          final barIndex = primary.indexOf(_selected);
+          final barIndex = current == null ? -1 : sections.indexOf(current);
           return Scaffold(
             key: _scaffoldKey,
             appBar: _buildAppBar(narrow: true, showMenuButton: true),
-            drawer: Drawer(
-              child: SafeArea(
-                child: _buildSidebarContent(closeDrawerOnTap: true),
-              ),
-            ),
+            drawer: drawer,
             body: content,
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: barIndex >= 0 ? barIndex : primary.length,
-              onDestinationSelected: (i) => i < primary.length
-                  ? _navigateTo(primary[i])
-                  : _scaffoldKey.currentState?.openDrawer(),
-              destinations: [
-                for (final id in primary)
-                  NavigationDestination(
-                    icon: Icon(id.icon),
-                    selectedIcon: Icon(id.icon, color: context.palette.of(id.area)),
-                    label: id.label(_isArabic),
+            floatingActionButton: _showCreate ? _createButton() : null,
+            bottomNavigationBar: sections.length < 2
+                ? null
+                : _SectionBar(
+                    sections: sections,
+                    // في الوجهات الثانوية لا يُظلل أي قسم.
+                    selectedIndex: barIndex,
+                    isArabic: _isArabic,
+                    iconOf: _sectionIcon,
+                    onSelected: (i) => _openSection(sections[i]),
                   ),
-                NavigationDestination(
-                  icon: const Icon(AppIcons.menu),
-                  label: _isArabic ? 'المزيد' : 'More',
-                ),
-              ],
-            ),
           );
         },
       ),
     );
   }
 
-  Widget _buildIntro() => Builder(
-        builder: (context) => Container(
-          color: context.palette.surface,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              AreaIcon(_selected.icon, area: _selected.area, size: 36),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  _selected.description(_isArabic),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+  static IconData _sectionIcon(MainSection s) => switch (s) {
+        MainSection.workspace => AppIcons.dashboardOutlined,
+        MainSection.cases => AppIcons.folderOpen,
+        MainSection.documents => AppIcons.descriptionOutlined,
+        MainSection.library => AppIcons.menuBookOutlined,
+      };
+
+  Widget _buildContent(MainSection? section) {
+    final panes = section == null ? const <String>[] : _panesOf(section);
+    final extra = _extraOf(_selected);
+    final action = widget.paneAction?.call(_selected, _isArabic);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (panes.length > 1 || action != null)
+          Builder(
+            builder: (context) => Material(
+              color: context.palette.surface,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpace.sm,
+                        vertical: AppSpace.xxs,
+                      ),
+                      child: Row(
+                        children: [
+                          if (panes.length > 1)
+                            for (final pane in panes)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                    end: AppSpace.xs),
+                                child: ChoiceChip(
+                                  label: Text(_paneLabel(pane)),
+                                  selected: pane == _selected,
+                                  onSelected: (_) => _select(pane),
+                                ),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (action != null) action,
+                ],
               ),
-            ],
+            ),
+          ),
+        Expanded(
+          child: ShellScope(
+            hasCreate: widget.createActions.isNotEmpty,
+            child: KeyedSubtree(
+              key: ValueKey('$_selected-$_epoch'),
+              child: Builder(
+                builder: (context) => extra != null
+                    ? extra.builder(context, _isArabic)
+                    : widget.destinationBuilder(
+                        context,
+                        _destinationOf(_selected)!,
+                        _isArabic,
+                        _navigateTo,
+                      ),
+              ),
+            ),
           ),
         ),
-      );
+      ],
+    );
+  }
 
   Widget _languageButton() => TextButton.icon(
         onPressed: () => setState(() => _isArabic = !_isArabic),
-        icon: const Icon(AppIcons.language, size: 18),
+        icon: const Icon(AppIcons.language, size: 20),
         label: Text(_isArabic ? 'EN' : 'عربي'),
       );
 
@@ -281,10 +446,10 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       AppBar(
         automaticallyImplyLeading: showMenuButton,
         titleSpacing: showMenuButton ? 0 : null,
-        title: Text(_selected.label(_isArabic)),
+        title: Text(_title),
         actions: [
           ...widget.appBarActions,
-          // في الهاتف تنتقل اللغة والدور إلى القائمة الجانبية.
+          // في الهاتف تنتقل اللغة إلى القائمة الجانبية.
           if (!narrow) _languageButton(),
           ThemeToggleButton(isArabic: _isArabic),
           if (widget.onLockVault != null)
@@ -296,19 +461,44 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         ],
       );
 
-  Widget _buildSidebarContent({required bool closeDrawerOnTap}) {
+  /// القائمة الجانبية: الأقسام الأربعة ثم الوجهات الثانوية.
+  Widget _buildMenu({required bool closeDrawerOnTap}) {
     return Builder(
       builder: (context) {
         final p = context.palette;
         final theme = Theme.of(context);
+        final current = _section;
+
+        Widget tile(IconData icon, String label, bool selected, VoidCallback onTap) =>
+            ListTile(
+              dense: true,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.control),
+              ),
+              selectedTileColor: p.muted,
+              selectedColor: p.ink,
+              leading: Icon(icon),
+              title: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+              selected: selected,
+              onTap: () {
+                onTap();
+                if (closeDrawerOnTap) _scaffoldKey.currentState?.closeDrawer();
+              },
+            );
+
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpace.md),
               child: Row(
                 children: [
-                  const AreaIcon(AppIcons.balance, area: Area.overview, size: 44),
-                  const SizedBox(width: 12),
+                  const AreaIcon(AppIcons.accountBalanceOutlined, area: Area.overview, size: 44),
+                  const SizedBox(width: AppSpace.sm),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -334,47 +524,23 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             const Divider(height: 1),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                padding: const EdgeInsets.all(AppSpace.xs),
                 children: [
-                  for (final group in NavGroup.values)
-                    if (_items.any((e) => e.group == group)) ...[
-                      Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 12, 4),
-                        child: Text(group.label(_isArabic), style: theme.textTheme.bodySmall),
-                      ),
-                      for (final item in _items.where((e) => e.group == group))
-                        ListTile(
-                          dense: true,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          selectedTileColor: p.tint(item.id.area),
-                          selectedColor: p.ink,
-                          leading: Icon(item.id.icon, color: p.of(item.id.area)),
-                          title: Text(
-                            item.label(_isArabic),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: item.id == _selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                          selected: item.id == _selected,
-                          onTap: () {
-                            _navigateTo(item.id);
-                            if (closeDrawerOnTap) {
-                              _scaffoldKey.currentState?.closeDrawer();
-                            }
-                          },
-                        ),
-                    ],
+                  for (final s in _sections)
+                    tile(_sectionIcon(s), s.label(_isArabic), s == current,
+                        () => _openSection(s)),
+                  const Divider(),
+                  for (final id in kSecondaryDestinations)
+                    if (_can(id))
+                      tile(id.icon, id.label(_isArabic), _selected == id.code,
+                          () => _navigateTo(id)),
                 ],
               ),
             ),
             if (closeDrawerOnTap) ...[
               const Divider(height: 1),
               Padding(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(AppSpace.xs),
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: _languageButton(),
@@ -386,4 +552,36 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       },
     );
   }
+}
+
+/// الشريط السفلي. [NavigationBar] يشترط قسماً محدداً دائماً، لذلك يُخفى
+/// مؤشره عندما تكون الوجهة المعروضة خارج الأقسام.
+class _SectionBar extends StatelessWidget {
+  const _SectionBar({
+    required this.sections,
+    required this.selectedIndex,
+    required this.isArabic,
+    required this.iconOf,
+    required this.onSelected,
+  });
+
+  final List<MainSection> sections;
+  final int selectedIndex;
+  final bool isArabic;
+  final IconData Function(MainSection) iconOf;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) => NavigationBar(
+        selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
+        indicatorColor: selectedIndex < 0 ? Colors.transparent : null,
+        onDestinationSelected: onSelected,
+        destinations: [
+          for (final s in sections)
+            NavigationDestination(
+              icon: Icon(iconOf(s)),
+              label: s.label(isArabic),
+            ),
+        ],
+      );
 }

@@ -1,7 +1,10 @@
+import 'package:legaldesk/core/design/tokens.dart';
+import 'package:legaldesk/core/design/app_section.dart';
 import 'package:legaldesk/core/theme/app_theme.dart';
 import 'package:legaldesk/core/widgets/pane_app_bar.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
+import '../../onboarding/data/user_profile_store.dart';
 import '../data/home_dashboard_repository.dart';
 import '../domain/home_dashboard_models.dart';
 
@@ -88,7 +91,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                     children: [
                       _buildMasthead(data),
                       const SizedBox(height: 16),
-                      _buildShortcutsCard(),
+                      _buildShortcuts(),
                       const SizedBox(height: 16),
                       if (isTablet)
                         Row(
@@ -99,9 +102,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                 children: [
                                   _buildListCard(
                                     _t('جلسات اليوم', "Today's Hearings"),
-                                    AppIcons.gavelOutlined,
+                                    AppIcons.folderOpen,
                                     data.todayHearings,
                                     area: Area.urgent,
+                                    boxed: true,
                                     empty: _t('لا جلسات اليوم.', 'No hearings today.'),
                                   ),
                                   const SizedBox(height: 12),
@@ -142,9 +146,10 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                       else ...[
                         _buildListCard(
                           _t('جلسات اليوم', "Today's Hearings"),
-                          AppIcons.gavelOutlined,
+                          AppIcons.folderOpen,
                           data.todayHearings,
                           area: Area.urgent,
+                          boxed: true,
                           empty: _t('لا جلسات اليوم.', 'No hearings today.'),
                         ),
                         const SizedBox(height: 12),
@@ -191,9 +196,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
     );
   }
 
-  static const _ink = Color(0xFF16233A);
-  static const _paper = Color(0xFFF5F6F8);
-  static const _brass = Color(0xFFC2A36B);
+  static const _ink = kBrandNavy;
+  static const _paper = Color(0xFFF5F3ED);
+  static const _brass = kBrandGold;
 
   String _today() {
     final d = DateTime.now();
@@ -215,10 +220,13 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
     ];
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-      decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(AppRadius.card)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (userDisplayName.value.isNotEmpty)
+            Text(_t('مرحباً، ${userDisplayName.value}', 'Welcome, ${userDisplayName.value}'),
+                style: const TextStyle(color: _paper)),
           Text(_today(),
               style: const TextStyle(color: _paper, fontSize: 21, fontWeight: FontWeight.w700, height: 1.4)),
           const SizedBox(height: 12),
@@ -234,7 +242,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                 for (final (i, f) in figures.indexed)
                   Expanded(
                     child: Container(
-                      padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 10, end: 6),
+                      padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 12, end: 8),
                       decoration: BoxDecoration(
                         border: i == 0
                             ? null
@@ -267,46 +275,30 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
   static (IconData, Area) _shortcutStyle(QuickShortcutId id) => switch (id) {
         QuickShortcutId.importDocument => (AppIcons.uploadFile, Area.docs),
         QuickShortcutId.newLegalDraft => (AppIcons.editDocument, Area.docs),
-        QuickShortcutId.courtDocket => (AppIcons.gavelOutlined, Area.work),
+        QuickShortcutId.courtDocket => (AppIcons.folderOpen, Area.work),
         QuickShortcutId.reminders => (AppIcons.alarmOutlined, Area.work),
         QuickShortcutId.knowledgeLibrary => (AppIcons.menuBookOutlined, Area.knowledge),
         QuickShortcutId.recycleBin => (AppIcons.deleteOutline, Area.system),
       };
 
-  Widget _buildShortcutsCard() => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildShortcuts() => Builder(
+        builder: (context) => AppSection(
+          title: _t('ابدأ من هنا', 'Start here'),
+          child: Wrap(
+            spacing: AppSpace.xs,
+            runSpacing: AppSpace.xs,
             children: [
-              Builder(
-                builder: (context) => Text(
-                  _t('ابدأ من هنا', 'Start here'),
-                  style: Theme.of(context).textTheme.titleMedium,
+              for (final s in QuickShortcutId.values)
+                OutlinedButton.icon(
+                  onPressed: () => widget.onShortcutSelected?.call(s),
+                  style: OutlinedButton.styleFrom(foregroundColor: context.palette.ink),
+                  icon: Icon(
+                    _shortcutStyle(s).$1,
+                    size: AppIconSize.md,
+                    color: context.palette.of(_shortcutStyle(s).$2),
+                  ),
+                  label: Text(s.label(_isArabic)),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final s in QuickShortcutId.values)
-                    Builder(
-                      builder: (context) => OutlinedButton.icon(
-                        onPressed: () => widget.onShortcutSelected?.call(s),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: context.palette.ink,
-                        ),
-                        icon: Icon(
-                          _shortcutStyle(s).$1,
-                          size: 20,
-                          color: context.palette.of(_shortcutStyle(s).$2),
-                        ),
-                        label: Text(s.label(_isArabic)),
-                      ),
-                    ),
-                ],
-              ),
             ],
           ),
         ),
@@ -318,52 +310,45 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
     List<DashboardItemSummary> items, {
     required Area area,
     required String empty,
+    bool boxed = false,
   }) =>
       Builder(
-        builder: (context) => Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(icon, size: 20, color: context.palette.of(area)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-                    ),
-                    if (items.isNotEmpty)
-                      Text('${items.length}', style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                const Divider(),
-                if (items.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14, bottom: 6),
-                    child: Text(empty, style: Theme.of(context).textTheme.bodySmall),
-                  )
-                else
-                  for (final (i, item) in items.indexed) ...[
-                    if (i > 0) const Divider(),
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(item.title),
-                      subtitle: item.subtitle == null ? null : Text(item.subtitle!),
-                      trailing: item.timestampIso == null
-                          ? null
-                          : Text(
-                              item.timestampIso!.length >= 10
-                                  ? item.timestampIso!.substring(0, 10)
-                                  : item.timestampIso!,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                    ),
-                  ],
-              ],
-            ),
+        builder: (context) => AppSection(
+          title: title,
+          icon: icon,
+          iconColor: context.palette.of(area),
+          boxed: boxed,
+          trailing: items.isEmpty
+              ? null
+              : Text('${items.length}', style: Theme.of(context).textTheme.bodySmall),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Divider(),
+              if (items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+                  child: Text(empty, style: Theme.of(context).textTheme.bodySmall),
+                )
+              else
+                for (final (i, item) in items.indexed) ...[
+                  if (i > 0) const Divider(),
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(item.title),
+                    subtitle: item.subtitle == null ? null : Text(item.subtitle!),
+                    trailing: item.timestampIso == null
+                        ? null
+                        : Text(
+                            item.timestampIso!.length >= 10
+                                ? item.timestampIso!.substring(0, 10)
+                                : item.timestampIso!,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                  ),
+                ],
+            ],
           ),
         ),
       );

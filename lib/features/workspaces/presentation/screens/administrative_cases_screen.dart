@@ -55,7 +55,7 @@ class _AdministrativeCasesScreenState extends State<AdministrativeCasesScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<AdministrativeSubCategory>(
+                DropdownButtonFormField<AdministrativeSubCategory>(icon: const Icon(AppIcons.expandMore), 
                   value: selected,
                   decoration: const InputDecoration(labelText: 'التصنيف الفرعي'),
                   items: [
@@ -165,7 +165,7 @@ class _AdministrativeCasesScreenState extends State<AdministrativeCasesScreen> {
                         _reload();
                       },
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     for (final c in AdministrativeSubCategory.values) ...[
                       FilterChip(
                         label: Text('${c.labelAr} (${stats[c.code] ?? 0})'),
@@ -175,7 +175,7 @@ class _AdministrativeCasesScreenState extends State<AdministrativeCasesScreen> {
                           _reload();
                         },
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                     ],
                   ],
                 ),

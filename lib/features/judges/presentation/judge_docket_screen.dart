@@ -182,7 +182,7 @@ class _JudgeDocketScreenState extends State<JudgeDocketScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: DropdownButtonFormField<String?>(
+                    child: DropdownButtonFormField<String?>(icon: const Icon(AppIcons.expandMore), 
                       initialValue: _selectedCourtId,
                       decoration: const InputDecoration(
                         labelText: 'المحكمة',
@@ -214,7 +214,7 @@ class _JudgeDocketScreenState extends State<JudgeDocketScreen> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: DropdownButtonFormField<String?>(
+                    child: DropdownButtonFormField<String?>(icon: const Icon(AppIcons.expandMore), 
                       initialValue: _selectedCircuit,
                       decoration: const InputDecoration(
                         labelText: 'الدائرة',

@@ -1,3 +1,5 @@
+import 'package:legaldesk/core/design/tokens.dart';
+import 'package:legaldesk/core/design/app_button.dart';
 import 'package:legaldesk/core/icons/app_icons.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/security/app_error.dart';
@@ -200,13 +202,14 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
           actions: [
             TextButton.icon(
               onPressed: () => setState(() => _isArabic = !_isArabic),
-              icon: const Icon(AppIcons.language, size: 18),
+              icon: const Icon(AppIcons.language, size: 20),
               label: Text(_isArabic ? 'EN' : 'عربي'),
             ),
-            FilledButton.icon(
-              onPressed: _saving ? null : _submit,
-              icon: const Icon(AppIcons.saveOutlined, size: 18),
-              label: Text(_t('حفظ القضية', 'Save Case')),
+            AppButton(
+              loading: _saving,
+              onPressed: _submit,
+              icon: AppIcons.saveOutlined,
+              label: _t('حفظ القضية', 'Save Case'),
             ),
             const SizedBox(width: 8),
           ],
@@ -236,10 +239,10 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
             children: [
               Text(
                 _t('التصنيف والمحكمة', 'Classification & Court'),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const Divider(),
-              DropdownButtonFormField<IntakeMatterType>(
+              DropdownButtonFormField<IntakeMatterType>(icon: const Icon(AppIcons.expandMore), 
                 value: _matterType,
                 decoration: InputDecoration(labelText: _t('نوع الملف', 'Matter Type')),
                 items: [
@@ -250,8 +253,8 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                   if (v != null) setState(() => _matterType = v);
                 },
               ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<IntakeCaseType>(
+              const SizedBox(height: 12),
+              DropdownButtonFormField<IntakeCaseType>(icon: const Icon(AppIcons.expandMore), 
                 value: _caseType,
                 decoration: InputDecoration(labelText: _t('نوع القضية', 'Case Type')),
                 items: [
@@ -262,8 +265,8 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                   if (v != null) setState(() => _caseType = v);
                 },
               ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<IntakeStage>(
+              const SizedBox(height: 12),
+              DropdownButtonFormField<IntakeStage>(icon: const Icon(AppIcons.expandMore), 
                 value: _stage,
                 decoration: InputDecoration(labelText: _t('المرحلة الإجرائية', 'Stage')),
                 items: [
@@ -274,19 +277,19 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                   if (v != null) setState(() => _stage = v);
                 },
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _caseNoCtrl,
                 decoration: InputDecoration(
                   labelText: _t('رقم القضية (إن وجد)', 'Case Number (optional)'),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _courtCtrl,
                 decoration: InputDecoration(labelText: _t('المحكمة *', 'Court *')),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
@@ -295,7 +298,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                       decoration: InputDecoration(labelText: _t('الولاية', 'State')),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: TextField(
                       controller: _localityCtrl,
@@ -304,7 +307,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _filingDateCtrl,
                 decoration: InputDecoration(
@@ -324,7 +327,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
             children: [
               Text(
                 _t('الأطراف والتمثيل القانوني', 'Parties & Representation'),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const Divider(),
               TextField(
@@ -335,7 +338,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                       : _t('المدعي *', 'Claimant *'),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _defendantCtrl,
                 decoration: InputDecoration(
@@ -344,14 +347,14 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                       : _t('المدعى عليه *', 'Defendant *'),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _lawyerCtrl,
                 decoration: InputDecoration(
                   labelText: _t('المحامي أو الوكيل', 'Lawyer / Agent'),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _judgeCtrl,
                 decoration: InputDecoration(
@@ -374,7 +377,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
             children: [
               Text(
                 _t('موضوع القضية والطلبات والمستندات', 'Subject, Claims & Docs'),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const Divider(),
               TextField(
@@ -383,7 +386,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                   labelText: _t('موضوع القضية *', 'Case Subject *'),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _reliefCtrl,
                 maxLines: 3,
@@ -391,7 +394,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                   labelText: _t('الطلبات', 'Relief Sought / Claims'),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               if (widget.loadDocuments != null) ...[
                 OutlinedButton.icon(
                   onPressed: _pickDocuments,
@@ -404,18 +407,19 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                     for (final e in _attached.entries)
                       InputChip(
                         label: Text(e.value),
+                        deleteIcon: const Icon(AppIcons.close, size: AppIconSize.sm),
                         onDeleted: () => setState(() => _attached.remove(e.key)),
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
               ],
               TextField(
                 controller: _notesCtrl,
                 maxLines: 2,
                 decoration: InputDecoration(labelText: _t('الملاحظات', 'Notes')),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _followUpCtrl,
                 decoration: InputDecoration(
@@ -441,12 +445,12 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                   'حقول خاصة بـ ${_caseType.labelAr} / ${_stage.labelAr}',
                   'Specific to ${_caseType.labelEn} / ${_stage.labelEn}',
                 ),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const Divider(),
               for (final f in fields) ...[
                 if (f.inputType == DynamicFieldInputType.dropdown)
-                  DropdownButtonFormField<String>(
+                  DropdownButtonFormField<String>(icon: const Icon(AppIcons.expandMore), 
                     value: _dynamicValues[f.key],
                     decoration: InputDecoration(
                       labelText: '${f.label(_isArabic)}${f.required ? " *" : ""}',
@@ -469,7 +473,7 @@ class _AddCaseDynamicScreenState extends State<AddCaseDynamicScreen> {
                       labelText: '${f.label(_isArabic)}${f.required ? " *" : ""}',
                     ),
                   ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
               ],
             ],
           ),

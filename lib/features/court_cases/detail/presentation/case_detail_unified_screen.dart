@@ -28,6 +28,8 @@ import '../domain/case_detail_models.dart';
 /// المقابلين — وهما غير متاحين إلا داخل خزينة سجل محكمة مستقلة
 /// (`EvidenceProvenanceRepository`/`JudgmentsRepository` يرفضان العمل خارجها)،
 /// لذا لا تمرّرهما شاشة خزينة مكتب المحاماة إطلاقاً.
+typedef CaseMenuAction = ({String label, IconData icon, VoidCallback onTap});
+
 class CaseDetailUnifiedScreen extends StatefulWidget {
   const CaseDetailUnifiedScreen({
     super.key,
@@ -63,7 +65,8 @@ class CaseDetailUnifiedScreen extends StatefulWidget {
   final bool canIssueJudgments;
 
   /// أزرار إضافية تمررها خزينة سجل المحكمة (المحاضر، الإعلانات).
-  final List<Widget> Function(BuildContext context, CaseDetailBundle bundle)? courtActions;
+  final List<CaseMenuAction> Function(
+      BuildContext context, CaseDetailBundle bundle)? courtActions;
 
   @override
   State<CaseDetailUnifiedScreen> createState() =>
@@ -120,11 +123,58 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     }
   }
 
+  /// الإجراءات الأقل استعمالاً في قائمة واحدة.
+  Widget _menu(BuildContext context, CaseDetailBundle? bundle) {
+    final actions = <CaseMenuAction>[
+      if (bundle != null) ...[
+        ...?widget.courtActions?.call(context, bundle),
+        (
+          label: _t('سجل القضية', 'Audit log'),
+          icon: AppIcons.history,
+          onTap: () => _openAudit(bundle),
+        ),
+      ],
+      (label: _t('تحديث', 'Refresh'), icon: AppIcons.refresh, onTap: _reload),
+      (
+        label: _isArabic ? 'English' : 'عربي',
+        icon: AppIcons.language,
+        onTap: () => setState(() => _isArabic = !_isArabic),
+      ),
+    ];
+    return PopupMenuButton<VoidCallback>(
+      tooltip: _t('المزيد', 'More'),
+      icon: const Icon(AppIcons.moreVert),
+      onSelected: (run) => run(),
+      itemBuilder: (_) => [
+        for (final a in actions)
+          PopupMenuItem(
+            value: a.onTap,
+            child: Row(children: [
+              Icon(a.icon),
+              const SizedBox(width: 12),
+              Flexible(child: Text(a.label)),
+            ]),
+          ),
+      ],
+    );
+  }
+
+  void _openAudit(CaseDetailBundle bundle) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Directionality(
+          textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
+          child: Scaffold(
+            appBar: AppBar(title: Text(_t('سجل القضية', 'Audit log'))),
+            body: _buildAuditTab(bundle.auditLog),
+          ),
+        ),
+      ));
+
   @override
   Widget build(BuildContext context) {
     final hasEvidence = widget.evidenceRepository != null;
     final hasJudgments = widget.judgmentsRepository != null;
-    final tabCount = 6 + (hasEvidence ? 1 : 0) + (hasJudgments ? 1 : 0);
+    final tabCount = 5 + (hasEvidence ? 1 : 0) + (hasJudgments ? 1 : 0);
 
     return Directionality(
       textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
@@ -134,22 +184,9 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
           appBar: AppBar(
             title: Text(_t('تفاصيل القضية', 'Case Details')),
             actions: [
-              if (widget.courtActions != null)
-                FutureBuilder<CaseDetailBundle>(
-                  future: _future,
-                  builder: (context, s) => s.hasData
-                      ? Row(children: widget.courtActions!(context, s.data!))
-                      : const SizedBox.shrink(),
-                ),
-              TextButton.icon(
-                onPressed: () => setState(() => _isArabic = !_isArabic),
-                icon: const Icon(AppIcons.language, size: 18),
-                label: Text(_isArabic ? 'EN' : 'عربي'),
-              ),
-              IconButton(
-                tooltip: _t('تحديث', 'Refresh'),
-                onPressed: _reload,
-                icon: const Icon(AppIcons.refresh),
+              FutureBuilder<CaseDetailBundle>(
+                future: _future,
+                builder: (context, s) => _menu(context, s.data),
               ),
             ],
             bottom: PreferredSize(
@@ -170,7 +207,6 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                       if (hasEvidence) Tab(text: _t('الأدلة', 'Evidence')),
                       if (hasJudgments) Tab(text: _t('الأحكام والقرارات', 'Judgments')),
                       Tab(text: n(_t('التذكيرات', 'Reminders'), d?.reminders.length)),
-                      Tab(text: _t('السجل', 'Audit Log')),
                     ],
                   );
                 },
@@ -200,7 +236,6 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                   if (hasEvidence) _buildEvidenceTab(),
                   if (hasJudgments) _buildJudgmentsTab(),
                   _buildRemindersTab(d.reminders),
-                  _buildAuditTab(d.auditLog),
                 ],
               );
               return LayoutBuilder(
@@ -235,7 +270,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
           ),
         );
     return ListView(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       children: [
         section(_t('القيد', 'Filing'), [
           (_t('المحكمة', 'Court'), d.courtName ?? _t('غير محددة', 'Not set')),
@@ -255,13 +290,13 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     if (items.isEmpty) {
       return _empty(_t('لا توجد أطراف مسجلة.', 'No parties recorded.'), art: Art.people);
     }
-    return ListView.builder(
+    return ListView.separated(
+      separatorBuilder: (_, __) => const Divider(),
       padding: const EdgeInsets.all(12),
       itemCount: items.length,
       itemBuilder: (_, i) {
         final p = items[i];
-        return Card(
-          child: ListTile(
+        return ListTile(
             leading: const Icon(AppIcons.personOutline),
             title: Text(p.displayName),
             subtitle: Text(
@@ -271,8 +306,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                   '${_t('يمثله', 'Represented by')} ${p.representedBy}',
               ].join(_t('، ', ', ')),
             ),
-          ),
-        );
+          );
       },
     );
   }
@@ -281,22 +315,21 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     if (items.isEmpty) {
       return _empty(_t('لا توجد جلسات مجدولة.', 'No hearings scheduled.'), art: Art.calendar);
     }
-    return ListView.builder(
+    return ListView.separated(
+      separatorBuilder: (_, __) => const Divider(),
       padding: const EdgeInsets.all(12),
       itemCount: items.length,
       itemBuilder: (_, i) {
         final h = items[i];
-        return Card(
-          child: ListTile(
-            leading: const Icon(AppIcons.gavelOutlined),
+        return ListTile(
+            leading: const Icon(AppIcons.folderOpen),
             title: Text(formatWhen(h.scheduledAt)),
             subtitle: Text([
               h.hearingType,
               hearingStatusLabel(h.status, _isArabic),
               if (h.resultCode != null) h.resultCode!,
             ].join(_t('، ', ', '))),
-          ),
-        );
+          );
       },
     );
   }
@@ -382,21 +415,20 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     if (items.isEmpty) {
       return _empty(_t('لا توجد مستندات مرتبطة.', 'No linked documents.'), art: Art.document, area: Area.docs);
     }
-    return ListView.builder(
+    return ListView.separated(
+      separatorBuilder: (_, __) => const Divider(),
       padding: const EdgeInsets.all(12),
       itemCount: items.length,
       itemBuilder: (_, i) {
         final doc = items[i];
-        return Card(
-          child: ListTile(
+        return ListTile(
             leading: const Icon(AppIcons.descriptionOutlined),
             title: Text(doc.originalName),
             subtitle: Text(
               '${fileKindLabel(doc.mimeType, arabic: _isArabic)}${_t('، ', ', ')}'
               '${formatBytes(doc.sizeBytes, arabic: _isArabic)}',
             ),
-          ),
-        );
+          );
       },
     );
   }
@@ -405,13 +437,13 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     if (items.isEmpty) {
       return _empty(_t('لا توجد تذكيرات مرتبطة.', 'No linked reminders.'), art: Art.bell);
     }
-    return ListView.builder(
+    return ListView.separated(
+      separatorBuilder: (_, __) => const Divider(),
       padding: const EdgeInsets.all(12),
       itemCount: items.length,
       itemBuilder: (_, i) {
         final r = items[i];
-        return Card(
-          child: ListTile(
+        return ListTile(
             leading: const Icon(AppIcons.alarmOutlined),
             title: Text(r.taskTitle),
             subtitle: Text([
@@ -419,8 +451,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
               formatWhen(r.fireAt),
               if (!r.enabled) _t('موقوف', 'Off'),
             ].join(_t('، ', ', '))),
-          ),
-        );
+          );
       },
     );
   }
@@ -429,18 +460,17 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
     if (items.isEmpty) {
       return _empty(_t('لا توجد عمليات مسجلة.', 'No audit entries yet.'), art: Art.ledger, area: Area.system);
     }
-    return ListView.builder(
+    return ListView.separated(
+      separatorBuilder: (_, __) => const Divider(),
       padding: const EdgeInsets.all(12),
       itemCount: items.length,
       itemBuilder: (_, i) {
         final a = items[i];
-        return Card(
-          child: ListTile(
+        return ListTile(
             leading: const Icon(AppIcons.history),
             title: Text(auditActionLabel(a.action, _isArabic)),
             subtitle: Text('${formatWhen(a.at)}${_t('، ', ', ')}${a.actorId}'),
-          ),
-        );
+          );
       },
     );
   }
@@ -471,7 +501,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<EvidenceCategory>(
+                DropdownButtonFormField<EvidenceCategory>(icon: const Icon(AppIcons.expandMore), 
                   value: category,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: _t('تصنيف الدليل', 'Category')),
@@ -491,7 +521,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                   controller: subtypeCtrl,
                   decoration: InputDecoration(labelText: _t('نوع فرعي (اختياري)', 'Subtype')),
                 ),
-                DropdownButtonFormField<OriginalOrCopyKind>(
+                DropdownButtonFormField<OriginalOrCopyKind>(icon: const Icon(AppIcons.expandMore), 
                   value: kind,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: _t('أصل أم صورة', 'Original/Copy')),
@@ -798,7 +828,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
             child: Column(spacing: 12, 
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<JudicialDecisionKind>(
+                DropdownButtonFormField<JudicialDecisionKind>(icon: const Icon(AppIcons.expandMore), 
                   value: decisionKind,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: _t('نوع القرار', 'Decision kind')),
@@ -818,7 +848,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
                   controller: titleCtrl,
                   decoration: InputDecoration(labelText: _t('العنوان', 'Title')),
                 ),
-                DropdownButtonFormField<CaseOutcomeKind>(
+                DropdownButtonFormField<CaseOutcomeKind>(icon: const Icon(AppIcons.expandMore), 
                   value: outcome,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: _t('نتيجة القضية', 'Case outcome')),
@@ -975,7 +1005,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
           content: Column(spacing: 12, 
             mainAxisSize: MainAxisSize.min,
             children: [
-              DropdownButtonFormField<JudgmentExecutionStatus>(
+              DropdownButtonFormField<JudgmentExecutionStatus>(icon: const Icon(AppIcons.expandMore), 
                 value: status,
                 isExpanded: true,
                 items: [
@@ -1105,7 +1135,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
             if (widget.canIssueJudgments) ...[
               Text(_t('المسودات (خاصة بالقاضي)', 'Drafts (judge only)'),
                   style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               FutureBuilder<List<CourtJudgmentRecord>>(
                 future: _draftJudgmentsFuture,
                 builder: (_, snap) {
@@ -1140,7 +1170,7 @@ class _CaseDetailUnifiedScreenState extends State<CaseDetailUnifiedScreen> {
               const Divider(height: 24),
             ],
             Text(_t('المعتمدة', 'Approved'), style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             FutureBuilder<List<CourtJudgmentRecord>>(
               future: _approvedJudgmentsFuture,
               builder: (_, snap) {

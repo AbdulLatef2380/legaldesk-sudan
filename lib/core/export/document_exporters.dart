@@ -310,7 +310,8 @@ class DocumentExporters {
   }
 
   /// 5) تصدير DocumentAst إلى PDF بخط Unicode مضمَّن وتشكيل عربي.
-  static Uint8List exportAstToPdfBytes(DocumentAst ast, {PdfFont? font}) {
+  static Uint8List exportAstToPdfBytes(DocumentAst ast,
+      {PdfFont? font, void Function(List<PdfBlockBox>)? onLayout}) {
     final f = font ?? PdfFont.instance;
     if (f == null) {
       throw const ValidationError('خط تصدير PDF غير محمَّل.');
@@ -324,7 +325,10 @@ class DocumentExporters {
     }
 
     center(ast.title, size: 16, bold: true);
-    for (final b in ast.blocks) {
+    for (var index = 0; index < ast.blocks.length; index++) {
+      final b = ast.blocks[index];
+      w.tag = index;
+      w.useFamily(b.style.fontFamily);
       final blockRtl = b.direction.toLowerCase() == 'rtl';
       void para(String t, {bool bold = false}) => w.paragraph(t,
           size: b.style.fontSizePt.toDouble(),
@@ -334,6 +338,14 @@ class DocumentExporters {
           underline: b.style.underline,
           italic: b.style.italic,
           color: b.style.colorHex);
+      if (b.isPositioned &&
+          (b.kind == BlockKind.image || b.kind == BlockKind.signature)) {
+        w.image(base64Decode(b.imageData!), b.widthPt,
+            at: (b.xPt!, b.yPt!),
+            caption: b.kind == BlockKind.signature ? b.caption ?? b.text : b.caption,
+            rtl: blockRtl);
+        continue;
+      }
       switch (b.kind) {
         case BlockKind.heading:
           para(b.text, bold: true);
@@ -367,7 +379,9 @@ class DocumentExporters {
           w.newPage();
       }
     }
+    w.tag = -1;
     w.stampPages(header: ast.header, footer: ast.footer, rtl: rtl);
+    onLayout?.call(w.boxes);
     return w.build();
   }
 

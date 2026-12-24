@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import '../database/db.dart';
 import '../security/app_error.dart';
@@ -131,12 +132,18 @@ const List<String> _v25Tables = [
   'matter_access',
 ];
 
+const List<String> _v26Tables = [
+  ..._v25Tables,
+  'library_meta',
+];
+
 final _aad = utf8.encode('legaldesk-backup-v2');
 final _legacyAad = utf8.encode('legaldesk-backup-v1');
 const String _encryptionProfile = 'AES-256-GCM+Argon2id-19MiB-2it';
 const String _appVersion = '1.0.0-users-backup-v22';
 
 List<String> _tablesForVersion(int v) {
+  if (v >= 26) return _v26Tables;
   if (v >= 25) return _v25Tables;
   if (v >= 23) return _v23Tables;
   if (v >= 22) return _v22Tables;
@@ -220,6 +227,74 @@ Future<List<Map<String, Object?>>> _readAllRows(VaultDb db, String table) async 
     (await db.customSelect('SELECT * FROM $table').get())
         .map((r) => r.data)
         .toList();
+
+/// حساب بصمة SHA-256 لملف على القرص بالتدفق دون تحميله في الذاكرة.
+Future<String> computeFileSha256Hex(File file) async {
+  final sink = Sha256().newHashSink();
+  await for (final chunk in file.openRead()) {
+    sink.add(chunk);
+  }
+  sink.close();
+  final digest = await sink.hash();
+  return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
+List<String> backupTablesForVersion(int version) => _tablesForVersion(version);
+
+Future<void> dropAuditAndMinutesTriggers(VaultDb target, int targetVersion) async {
+  if (targetVersion >= 3) {
+    await target.customStatement('DROP TRIGGER IF EXISTS trg_audit_no_update');
+    await target.customStatement('DROP TRIGGER IF EXISTS trg_audit_no_delete');
+  }
+  if (targetVersion >= 4) {
+    await target.customStatement('DROP TRIGGER IF EXISTS trg_minutes_no_delete');
+  }
+}
+
+Future<void> recreateAuditAndMinutesTriggers(
+    VaultDb target, int targetVersion) async {
+  if (targetVersion >= 3) {
+    await target.customStatement('''
+CREATE TRIGGER IF NOT EXISTS trg_audit_no_update
+BEFORE UPDATE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END''');
+    await target.customStatement('''
+CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
+BEFORE DELETE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END''');
+  }
+  if (targetVersion >= 4) {
+    await target.customStatement('''
+CREATE TRIGGER IF NOT EXISTS trg_minutes_no_delete
+BEFORE DELETE ON hearing_minutes
+BEGIN
+  SELECT RAISE(ABORT, 'hearing_minutes cannot be deleted');
+END''');
+  }
+}
+
+Future<void> insertBackupRow(
+  VaultDb target,
+  String tableName,
+  Map<String, dynamic> r,
+) async {
+  final cols = r.keys.toList();
+  if (cols.isEmpty) return;
+  for (final c in cols) {
+    if (!RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(c)) {
+      throw const IntegrityError('اسم عمود غير صالح في النسخة الاحتياطية.');
+    }
+  }
+  await target.customStatement(
+    'INSERT INTO $tableName(${cols.join(',')}) '
+    'VALUES (${cols.map((_) => '?').join(',')})',
+    [for (final c in cols) r[c]],
+  );
+}
 
 Future<BackupResult> createBackup(
   VaultSession s,

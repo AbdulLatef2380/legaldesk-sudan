@@ -16,6 +16,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var captureResult: MethodChannel.Result? = null
+    private val captureFile get() = java.io.File(cacheDir, "shared/capture.jpg")
+
     companion object {
         private const val SAF_CHANNEL = "com.legaldesk.sudan/saf"
         private const val REQ_PICK_DOCUMENT = 4101
@@ -36,6 +39,26 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SAF_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "captureImage" -> {
+                        if (captureResult != null) {
+                            result.error("busy", "Camera already active", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            captureFile.parentFile?.mkdirs()
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                this, "$packageName.files", captureFile)
+                            val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            captureResult = result
+                            startActivityForResult(intent, 7391)
+                        } catch (e: Exception) {
+                            captureResult = null
+                            result.error("camera", e.message, null)
+                        }
+                    }
                     "pickDocument" -> {
                         if (pendingPickResult != null) {
                             result.error("busy", "Picker already active", null)
@@ -126,6 +149,15 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == 7391) {
+            val bytes = if (resultCode == Activity.RESULT_OK && captureFile.exists())
+                captureFile.readBytes() else null
+            captureFile.delete() // لا تبقى نسخة غير مشفرة
+            captureResult?.success(bytes)
+            captureResult = null
+            return
+        }
 
         if (requestCode == REQ_PICK_DOCUMENT) {
             val cb = pendingPickResult

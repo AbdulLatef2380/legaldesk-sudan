@@ -27,6 +27,21 @@ RawRgbaImage makeTestImage(int w, int h) {
 }
 
 void main() {
+  test('removeShadows whitens shaded paper and keeps ink dark', () {
+    // ورقة نصفها مظلل (120) ونصفها مضاء (230) مع نقطة حبر في الظل.
+    final px = Uint8List(64 * 64 * 4);
+    for (var i = 0; i < 64 * 64; i++) {
+      final v = i % 64 < 32 ? 120 : 230;
+      px.setRange(i * 4, i * 4 + 4, [v, v, v, 255]);
+    }
+    const ink = (20 * 64 + 8) * 4;
+    px.setRange(ink, ink + 3, [20, 20, 20]);
+    final out = ImageDerivativeEditor.removeShadows(
+        RawRgbaImage(width: 64, height: 64, pixels: px));
+    expect(out.pixels[0], greaterThan(240));
+    expect(out.pixels[ink], lessThan(60));
+  });
+
   test('ImageDerivativeEditor supports crop, rotate, perspective, brightness, contrast, bw, sharpen, denoise, presets & multi-page PDF merge', () {
     final img = makeTestImage(6, 4);
 
