@@ -19,7 +19,7 @@ kotlin {
 
 android {
     namespace = "com.legaldesk.sudan"
-    compileSdk = 34
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
