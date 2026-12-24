@@ -2,8 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
-    // يجب أن يُطبَّق بعد Android/Kotlin plugins مباشرة.
+    // يجب أن يُطبَّق بعد Android plugin مباشرة.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -34,7 +33,7 @@ android {
         applicationId = "com.legaldesk.sudan"
         // الحد الأدنى 23 (Android 6) يوازن توافق الأجهزة مع الحاجة لواجهات
         // Keystore/الأذونات الخاصة بـ Android 12+ المستخدمة في AlarmChannelHandler.
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = 34
         versionCode = flutter.versionCode
         versionName = flutter.versionName
