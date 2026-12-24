@@ -1,3 +1,4 @@
+import '../legal/presentation/legal_screens.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -194,6 +195,11 @@ List<Widget> vaultToolTiles(
   SafService saf = const MethodChannelSafService(),
 }) =>
     [
+      ListTile(
+        leading: const Icon(Icons.gavel_outlined),
+        title: const Text('القانونية والمساعدة'),
+        onTap: () => openPage(context, const LegalHubScreen()),
+      ),
       ListTile(
         leading: const Icon(Icons.password),
         title: const Text('تغيير رمزي'),

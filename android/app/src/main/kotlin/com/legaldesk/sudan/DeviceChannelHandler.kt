@@ -1,6 +1,9 @@
 package com.legaldesk.sudan
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.content.Context
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -39,9 +42,35 @@ class DeviceChannelHandler(private val activity: Activity) {
                         result.success(null)
                     }
                 }
+                "openUrl" -> {
+                    val uri = Uri.parse(call.argument<String>("url") ?: "")
+                    result.success(uri.scheme == "https" && launch(Intent(Intent.ACTION_VIEW, uri)))
+                }
+                "shareText" -> {
+                    val send = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text"))
+                    result.success(launch(Intent.createChooser(send, null)))
+                }
+                "composeEmail" -> {
+                    val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+                        .putExtra(Intent.EXTRA_EMAIL, arrayOf(call.argument<String>("to")))
+                        .putExtra(Intent.EXTRA_SUBJECT, call.argument<String>("subject"))
+                        .putExtra(Intent.EXTRA_TEXT, call.argument<String>("body"))
+                    result.success(launch(mail))
+                }
+                "appVersion" -> result.success(
+                    activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+                )
                 else -> result.notImplemented()
             }
         }
+    }
+    private fun launch(intent: Intent): Boolean = try {
+        activity.startActivity(intent)
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
     }
 }
 

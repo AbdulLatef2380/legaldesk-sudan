@@ -11,6 +11,8 @@ import 'app/app.dart';
 import 'app/bootstrap.dart';
 import 'core/storage/vault.dart';
 import 'core/security/temp_file_hygiene.dart';
+import 'features/legal/data/consent_store.dart';
+import 'features/legal/presentation/consent_gate.dart';
 
 class SecureKeyStore implements KeyStore {
   final _storage = const FlutterSecureStorage(
@@ -39,6 +41,9 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [
+        consentStoreProvider.overrideWithValue(
+          ConsentStore(File('${base.path}/legal_consent.json')),
+        ),
         serviceProvider.overrideWithValue(
           VaultService(Directory('${base.path}/vaults'), SecureKeyStore()),
         ),

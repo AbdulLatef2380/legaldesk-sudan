@@ -3,6 +3,7 @@ import '../../../core/platform/biometric_service.dart';
 import '../../settings/domain/settings_models.dart';
 import '../../../core/permissions/rbac.dart';
 import '../../../core/storage/saf_service.dart';
+import '../../legal/presentation/legal_screens.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -185,6 +186,11 @@ class RegistryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('الخزائن المحلية'),
         actions: [
+          IconButton(
+            tooltip: 'القانونية والمساعدة',
+            icon: const Icon(Icons.gavel_outlined),
+            onPressed: () => openPage(context, const LegalHubScreen()),
+          ),
           IconButton(
             tooltip: 'التراخيص',
             icon: const Icon(Icons.info_outline),
