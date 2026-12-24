@@ -1,6 +1,6 @@
-/// يُضبط عند البناء: --dart-define=LEGALDESK_SUPPORT_EMAIL=...
-/// فارغ افتراضياً؛ لا عنوان مختلق.
-const String kSupportEmail = String.fromEnvironment('LEGALDESK_SUPPORT_EMAIL');
+/// بريد المطور. يمكن تغييره عند البناء: --dart-define=LEGALDESK_SUPPORT_EMAIL=...
+const String kSupportEmail = String.fromEnvironment('LEGALDESK_SUPPORT_EMAIL',
+    defaultValue: 'xwenbrr@gmail.com');
 
 enum ReportType {
   technical('مشكلة تقنية أو تعطل'),

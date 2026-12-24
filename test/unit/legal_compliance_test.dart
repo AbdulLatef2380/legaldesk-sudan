@@ -95,6 +95,10 @@ void main() {
     expect(report, contains('1.0.0'));
   });
 
+  test('developer support email is configured', () {
+    expect(kSupportEmail, 'xwenbrr@gmail.com');
+  });
+
   test('sources are unique https links with a verification date', () {
     expect(kSources.length, 8);
     expect(kSources.map((s) => s.url).toSet().length, 8);

@@ -103,7 +103,7 @@ class _ReportScreenState extends State<ReportScreen> {
         body: ListView(padding: const EdgeInsets.all(16), children: [
           Text(widget.supportEmail.isEmpty
               ? 'لا توجد قناة دعم مضبوطة في هذه النسخة. انسخ البلاغ أو شاركه مع من زوّدك بالتطبيق.'
-              : 'البريد يُفتح في تطبيقك، وأنت من يرسله: ${widget.supportEmail}'),
+              : 'للتواصل مع المطور: ${widget.supportEmail}\nالبريد يُفتح في تطبيقك، وأنت من يرسله.'),
           const Text('لا ترفق ملفات قضايا أو مستندات سرية، ولا تكتب أسماء العملاء.'),
           const SizedBox(height: 12),
           DropdownButtonFormField<ReportType>(
