@@ -6,7 +6,8 @@ import '../../../core/platform/pdf_render_service.dart';
 /// معاينة داخلية: صور ونصوص وPDF. غير ذلك يُصدَّر لفتحه خارجياً.
 class DocumentPreviewScreen extends StatefulWidget {
   const DocumentPreviewScreen(
-      {super.key, required this.name, required this.mimeType, required this.bytes});
+      {super.key, required this.name, required this.mimeType, required this.bytes, this.actions});
+  final List<Widget>? actions;
   final String name;
   final String mimeType;
   final Uint8List bytes;
@@ -61,7 +62,26 @@ class _DocumentPreviewScreenState extends State<DocumentPreviewScreen> {
           ),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             TextButton(onPressed: _page > 0 ? () => go(_page - 1) : null, child: const Text('السابق')),
-            Text('${_page + 1} / $n'),
+            TextButton(
+              onPressed: () async {
+                final text = await showDialog<String>(
+                  context: context,
+                  builder: (d) => SimpleDialog(title: const Text('انتقل إلى صفحة'), children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: TextField(
+                        autofocus: true,
+                        keyboardType: TextInputType.number,
+                        onSubmitted: (v) => Navigator.pop(d, v),
+                      ),
+                    ),
+                  ]),
+                );
+                final p = int.tryParse(text ?? '');
+                if (mounted && p != null && p >= 1 && p <= n) go(p - 1);
+              },
+              child: Text('${_page + 1} / $n'),
+            ),
             TextButton(
                 onPressed: _page + 1 < n ? () => go(_page + 1) : null, child: const Text('التالي')),
           ]),
@@ -72,5 +92,5 @@ class _DocumentPreviewScreenState extends State<DocumentPreviewScreen> {
 
   @override
   Widget build(BuildContext context) =>
-      Scaffold(appBar: AppBar(title: Text(widget.name)), body: SafeArea(child: _body()));
+      Scaffold(appBar: AppBar(title: Text(widget.name), actions: widget.actions), body: SafeArea(child: _body()));
 }

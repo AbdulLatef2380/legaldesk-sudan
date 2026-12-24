@@ -1,4 +1,6 @@
 import 'library_tools_screen.dart';
+import 'library_files_tab.dart';
+import '../data/library_files_repository.dart';
 import 'package:flutter/material.dart';
 import '../../document_editor/domain/document_ast.dart';
 import '../../government_services/data/government_procedures_repository.dart';
@@ -25,7 +27,10 @@ class SudanLegalLibraryScreen extends StatefulWidget {
     this.initialArabic = true,
     this.canSeedCatalog = false,
     this.onOpenTemplate,
+    this.filesRepository,
   });
+
+  final LibraryFilesRepository? filesRepository;
 
   final SudanLawsRepository lawsRepository;
   final GovernmentProceduresRepository proceduresRepository;
@@ -59,7 +64,6 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
   }
 
   Future<void> _loadAll() async {
-    setState(() => _loading = true);
     try {
       final q = _search.trim().isEmpty ? null : _search.trim();
       final instruments = await widget.lawsRepository.listInstruments();
@@ -119,7 +123,7 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
     return Directionality(
       textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: DefaultTabController(
-        length: 5,
+        length: widget.filesRepository == null ? 5 : 6,
         child: Scaffold(
           appBar: AppBar(
             title: Text(
@@ -159,6 +163,8 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
                 Tab(text: _t('نماذج قانونية', 'Legal Templates')),
                 Tab(text: _t('الدروس والأدلة', 'Lessons & Guides')),
                 Tab(text: _t('القاموس القانوني', 'Legal Glossary')),
+                if (widget.filesRepository != null)
+                  Tab(text: _t('ملفات للدراسة', 'Study Files')),
               ],
             ),
           ),
@@ -192,6 +198,11 @@ class _SudanLegalLibraryScreenState extends State<SudanLegalLibraryScreen> {
                           _buildTemplatesTab(),
                           _buildLessonsTab(),
                           _buildGlossaryTab(),
+                          if (widget.filesRepository != null)
+                            LibraryFilesTab(
+                              repository: widget.filesRepository!,
+                              query: _search,
+                            ),
                         ],
                       ),
               ),

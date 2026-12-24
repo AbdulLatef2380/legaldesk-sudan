@@ -27,6 +27,7 @@ import '../../document_editor/presentation/unified_ocr_editor_screen.dart';
 import '../../dashboard/data/home_dashboard_repository.dart';
 import '../../dashboard/presentation/home_dashboard_screen.dart';
 import '../../government_services/data/government_procedures_repository.dart';
+import '../../legal_library/data/library_files_repository.dart';
 import '../../legal_library/data/lessons_glossary_repository.dart';
 import '../../legal_library/data/sudan_laws_repository.dart';
 import '../../legal_library/presentation/sudan_legal_library_screen.dart';
@@ -149,6 +150,9 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
       GovernmentProceduresRepository(widget.open.db, _guard);
   late final LessonsGlossaryRepository _lessonsRepo =
       LessonsGlossaryRepository(widget.open.db, _guard);
+
+  late final LibraryFilesRepository _libraryFiles =
+      LibraryFilesRepository(widget.open.db, widget.open.session, _guard);
 
   bool _busy = false;
 
@@ -430,6 +434,7 @@ class _VaultHomeScreenState extends State<VaultHomeScreen>
                 lawsRepository: _lawsRepo,
                 proceduresRepository: _govRepo,
                 lessonsGlossaryRepository: _lessonsRepo,
+                filesRepository: _libraryFiles,
                 initialArabic: isArabic,
                 canSeedCatalog: _guard.can(AppPermission.caseManage) ||
                     _guard.role == AppRole.vaultOwner,
