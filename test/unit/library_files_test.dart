@@ -30,5 +30,12 @@ void main() {
     expect(file.notes, 'ملاحظة');
     expect(await repo.read(id), bytes);
     expect(await session.files(), contains(id));
+
+    // المحامي لا يملك صلاحية الحذف النهائي، والمالك يملكها.
+    await expectLater(repo.delete(id), throwsA(anything));
+    final owner = LibraryFilesRepository(db, session, const PermissionGuard(role: AppRole.vaultOwner));
+    await owner.delete(id);
+    expect(await owner.list(), isEmpty);
+    expect(await session.files(), isNot(contains(id)));
   });
 }

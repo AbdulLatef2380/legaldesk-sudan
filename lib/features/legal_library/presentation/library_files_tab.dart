@@ -103,6 +103,23 @@ class _LibraryFilesTabState extends State<LibraryFilesTab> {
     _reload();
   }
 
+  Future<void> _delete(LibraryFile f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('حذف الملف؟'),
+        content: Text('سيُحذف «${f.title}» وملاحظاته نهائياً، ولا يمكن التراجع.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await guarded(context, () => widget.repository.delete(f.id));
+    _reload();
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<LibraryFile>>(
         future: _files,
@@ -126,10 +143,15 @@ class _LibraryFilesTabState extends State<LibraryFilesTab> {
                 ),
                 onTap: () => _open(f),
                 trailing: PopupMenuButton<String>(
-                  onSelected: (v) => v == 'notes' ? _notes(f.id) : _review(f),
+                  onSelected: (v) => switch (v) {
+                    'notes' => _notes(f.id),
+                    'review' => _review(f),
+                    _ => _delete(f),
+                  },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'notes', child: Text('ملاحظات الدراسة')),
                     PopupMenuItem(value: 'review', child: Text('حالة المراجعة')),
+                    PopupMenuItem(value: 'delete', child: Text('حذف')),
                   ],
                 ),
               ),

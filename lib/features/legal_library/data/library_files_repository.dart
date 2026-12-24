@@ -151,6 +151,36 @@ class LibraryFilesRepository {
     return bytes;
   }
 
+  /// حذف نهائي للملف وبياناته. يُرفض إن كان مصدراً مسجلاً لمادة أو معاملة أو درس.
+  Future<void> delete(String id) async {
+    _guard.require(AppPermission.permanentDelete);
+    if (!id.startsWith('libfile_')) throw const ValidationError('ليس ملف دراسة.');
+    await _db.transaction(() async {
+      for (final table in const [
+        'legal_instruments',
+        'legal_content_versions',
+        'government_guides',
+        'lessons_glossary',
+      ]) {
+        final used = await _db.customSelect(
+          'SELECT 1 FROM $table WHERE source_id = ? LIMIT 1',
+          variables: [Variable.withString(id)],
+        ).get();
+        if (used.isNotEmpty) {
+          throw const ValidationError('لا يمكن الحذف: الملف مسجل مصدراً لمحتوى في المكتبة.');
+        }
+      }
+      await _db.customUpdate(
+        'DELETE FROM legal_sources WHERE source_id = ?',
+        variables: [Variable.withString(id)],
+      );
+      await _db.logAudit(
+          action: 'library.file_delete', entityType: 'legal_source', entityId: id, actorId: actorId);
+    });
+    // بعد نجاح حذف السجل، فلا يبقى سجل يشير إلى ملف مفقود.
+    await _session.remove(id);
+  }
+
   Future<void> saveNotes(String id, String notes) async {
     _guard.require(AppPermission.documentImport);
     await _db.customUpdate(
